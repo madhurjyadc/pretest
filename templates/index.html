@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Pretest</h1>
+<p class="muted">Show a screenshot to synthetic people and see who would buy or sign up, and why.</p>
+<div class="card">
+  <h2>Projects</h2>
+  {% for slug in projects %}<p><a href="/p/{{ slug }}">{{ slug }}</a></p>{% else %}<p class="muted">No projects yet.</p>{% endfor %}
+</div>
+<div class="card">
+  <h2>New project</h2>
+  <form method="post" action="/new">{% include "brief_fields.html" %}<p><button>Create project</button></p></form>
+</div>
+{% endblock %}

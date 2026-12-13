@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ brief.name }} · Pretest{% endblock %}
+{% block body %}
+<p><a href="/">All projects</a></p>
+<h1>{{ brief.name }}</h1>
+<p class="muted">{{ brief.description }}</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<details class="card"><summary><b>1. Brief</b> <span class="muted">· who it's for: {{ brief.audience }}</span></summary>
+  <form method="post" action="/p/{{ slug }}/brief">{% include "brief_fields.html" %}<p><button>Save brief</button></p></form>
+</details>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between"><h2>2. Personas ({{ personas|length }})</h2>
+    <form method="post" action="/p/{{ slug }}/personas/generate"><button {{ 'disabled' if running }}>{{ 'Regenerate' if personas else 'Generate' }} personas from brief</button></form></div>
+  {% if personas %}
+  <table><tr><th>Who</th><th>Age</th><th>Budget</th><th>Skepticism</th><th>Notes</th></tr>
+  {% for p in personas %}<tr><td><b>{{ p.name }}</b><br><span class="muted">{{ p.occupation }}</span></td><td class="num">{{ p.age }}</td><td>{{ p.budget }}</td><td>{{ p.skepticism }}</td><td>{{ p.budget_note }} {{ p.traits }}</td></tr>{% endfor %}
+  </table>
+  <details><summary class="muted">Edit personas as JSON</summary>
+    <form method="post" action="/p/{{ slug }}/personas"><textarea class="code" name="personas">{{ personas_json }}</textarea><p><button>Save personas</button></p></form>
+  </details>
+  {% else %}<p class="muted">Ages and budgets are spread evenly across your brief, so the panel can't all be the same person. Gemini writes the details.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>3. Screenshots ({{ shots|length }})</h2>
+  <p class="muted">Two versions of the same page compare best: the ranking is the reliable part, not the absolute score.</p>
+  <div class="grid">{% for s in shots %}
+    <div><img src="/p/{{ slug }}/img/{{ s }}" style="width:100%;border:1px solid var(--line);border-radius:6px">
+      <div class="row" style="justify-content:space-between"><small>{{ s }}</small>
+      <form method="post" action="/p/{{ slug }}/delete/{{ s }}"><button class="ghost">Remove</button></form></div></div>
+  {% endfor %}</div>
+  <form method="post" action="/p/{{ slug }}/upload" enctype="multipart/form-data" class="row" style="margin-top:12px">
+    <input type="file" name="files" accept=".png,.jpg,.jpeg" multiple required style="width:auto"><button>Upload</button></form>
+</div>
+
+<div class="card">
+  <h2>4. Run</h2>
+  <p class="muted">{{ calls }} API calls, about {{ minutes }} min on the free tier. Already finished answers are reused.</p>
+  <form method="post" action="/p/{{ slug }}/run" class="row"><button id="run" {{ 'disabled' if running or not personas or not shots }}>Run test</button><span id="status" class="muted"></span></form>
+</div>
+
+<iframe id="report" src="/p/{{ slug }}/report" style="width:100%;height:1600px;border:0"></iframe>
+
+<script>
+async function poll() {
+  const s = await (await fetch("/p/{{ slug }}/status")).json();
+  const el = document.getElementById("status");
+  if (s.state === "running") { el.textContent = `Running… ${s.done}/${s.total} answers`; setTimeout(poll, 3000); }
+  else if (s.state === "error") { el.textContent = s.error; el.className = "error"; }
+  else if (s.state === "done" && {{ 'true' if running else 'false' }}) { location.reload(); }
+}
+poll();
+</script>
+{% endblock %}
