@@ -162,7 +162,7 @@ def run_in_background(slug, path):
         (path / "report.html").write_text(report.build_html(path))
         status["state"] = "done"
     except QuotaExhausted:
-        status.update(state="error", error="Daily free-tier quota used up. Finished answers are saved; run again tomorrow.")
+        status.update(state="error", error="Gemini kept refusing (rate limit), probably the daily free-tier quota. Finished answers are saved; run again later to continue.")
     except Exception as e:  # noqa: BLE001 - shown to the user in the UI
         status.update(state="error", error=f"Run stopped: {e}. Finished answers are saved; run again to continue.")
 
