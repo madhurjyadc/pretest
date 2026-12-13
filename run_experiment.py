@@ -91,6 +91,6 @@ if __name__ == "__main__":
     try:
         run(project_dir, make_gemini(), lambda d, t: print(f"{d}/{t}", flush=True))
     except QuotaExhausted:
-        sys.exit("Gemini kept refusing (rate limit), probably the daily quota. Finished work is saved; re-run later.")
+        sys.exit("Daily free-tier quota used up (resets at midnight Pacific). Finished work is saved; re-run then.")
     (project_dir / "report.html").write_text(report.build_html(project_dir))
     print(f"Wrote {project_dir / 'report.html'}")

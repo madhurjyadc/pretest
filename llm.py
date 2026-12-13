@@ -14,7 +14,7 @@ MAX_ATTEMPTS = 6
 
 
 class QuotaExhausted(Exception):
-    """Still rate-limited after every retry: most likely the daily free-tier quota."""
+    """The daily free-tier quota for this model is used up. Waiting minutes will not help."""
 
 
 def persona_text(p):
@@ -51,11 +51,9 @@ class Gemini:
             try:
                 return fn(**kwargs)
             except errors.APIError as e:
-                if e.code not in RETRYABLE:
-                    raise
-                if attempt == MAX_ATTEMPTS - 1:
-                    if e.code == 429:
-                        raise QuotaExhausted(str(e)) from e
+                if e.code == 429 and "PerDay" in str(e):
+                    raise QuotaExhausted(str(e)) from e
+                if e.code not in RETRYABLE or attempt == MAX_ATTEMPTS - 1:
                     raise
                 hint = re.search(r"retry in ([\d.]+)s", str(e))
                 pause = float(hint.group(1)) + 1 if hint else 5 * 2**attempt
