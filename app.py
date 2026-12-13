@@ -22,13 +22,13 @@ from llm import ACTIONS, QuotaExhausted
 app = Flask(__name__)
 PERSONA_KEYS = {"id", "name", "age", "occupation", "budget", "budget_note", "skepticism", "traits"}
 runs = {}
-gemini = None
+backends = None
 
 
-def get_gemini():
-    global gemini
-    gemini = gemini or exp.make_gemini()
-    return gemini
+def get_backends():
+    global backends
+    backends = backends or exp.make_backends()
+    return backends
 
 
 def project_dir(slug):
@@ -102,7 +102,7 @@ def save_brief(slug):
 @app.post("/p/<slug>/personas/generate")
 def generate_personas(slug):
     try:
-        exp.make_personas(project_dir(slug), get_gemini())
+        exp.make_personas(project_dir(slug), get_backends()[0])
     except Exception as e:  # noqa: BLE001 - shown to the user in the UI
         return render_project(slug, f"Persona generation failed: {e}")
     return redirect(f"/p/{slug}")
@@ -158,7 +158,7 @@ def run_in_background(slug, path):
         status.update(done=done, total=total)
 
     try:
-        exp.run(path, get_gemini(), on_progress)
+        exp.run(path, *get_backends(), on_progress)
         (path / "report.html").write_text(report.build_html(path))
         status["state"] = "done"
     except QuotaExhausted:

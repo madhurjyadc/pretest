@@ -47,10 +47,10 @@ def short_hash(data):
     return hashlib.sha1(data).hexdigest()[:10]
 
 
-def record_key(image_path, persona):
-    """Changes when the screenshot's pixels or the persona's details change."""
+def record_key(image_path, persona, model_id):
+    """Changes when the screenshot's pixels, the persona's details or the model change."""
     persona_bytes = json.dumps(persona, sort_keys=True).encode()
-    return f"{short_hash(image_path.read_bytes())}|{short_hash(persona_bytes)}"
+    return f"{model_id}|{short_hash(image_path.read_bytes())}|{short_hash(persona_bytes)}"
 
 
 def persona_skeletons(age_min, age_max, n=10):

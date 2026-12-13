@@ -10,6 +10,7 @@ from jinja2 import Environment, FileSystemLoader
 from PIL import Image
 
 import project as proj
+from run_experiment import MODEL_ID
 from ssr import ks_similarity
 
 TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"))
@@ -29,7 +30,7 @@ def summarize(project_dir):
     results = proj.read_json(project_dir / "results.json", {})
     rows = []
     for img in proj.screenshots(project_dir):
-        pairs = [(p, results.get(proj.record_key(img, p))) for p in personas]
+        pairs = [(p, results.get(proj.record_key(img, p, MODEL_ID))) for p in personas]
         pairs = [(p, r) for p, r in pairs if r and r.get("ssr_pmf")]
         if not pairs:
             continue
