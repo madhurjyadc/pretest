@@ -1,0 +1,51 @@
+import warnings
+
+import numpy as np
+import pytest
+
+from ssr import ks_similarity, mean_intent, score_response, similarities_to_pmf
+
+SIMS = [0.71, 0.73, 0.75, 0.79, 0.77]
+
+
+def test_pmf_matches_hand_computed_example():
+    pmf = similarities_to_pmf(SIMS)
+    assert pmf == pytest.approx([0.0, 0.1, 0.2, 0.4, 0.3])
+    assert mean_intent(pmf) == pytest.approx(3.90)
+
+
+def test_lower_temperature_sharpens_the_pmf():
+    pmf = similarities_to_pmf(SIMS, temperature=0.5)
+    assert pmf == pytest.approx(np.array([0, 1, 4, 16, 9]) / 30)
+    assert pmf.max() > similarities_to_pmf(SIMS).max()
+
+
+def test_equal_similarities_give_uniform_pmf():
+    assert similarities_to_pmf([0.5] * 5) == pytest.approx([0.2] * 5)
+
+
+def test_zero_vector_gives_uniform_pmf_without_warnings():
+    anchors = np.eye(5)[None, :, :]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pmf = score_response(np.zeros(5), anchors)
+    assert pmf == pytest.approx([0.2] * 5)
+
+
+def test_score_response_averages_across_anchor_sets():
+    forward = np.eye(5)
+    backward = forward[::-1]
+    pmf = score_response(forward[4], np.stack([forward, backward]))
+    assert pmf == pytest.approx([0.5, 0, 0, 0, 0.5])
+    assert mean_intent(pmf) == pytest.approx(3.0)
+
+
+def test_ks_similarity():
+    low, high = np.eye(5)[0], np.eye(5)[4]
+    assert ks_similarity(low, low) == pytest.approx(1.0)
+    assert ks_similarity(low, high) == pytest.approx(0.0)
+
+
+def test_non_positive_temperature_is_rejected():
+    with pytest.raises(ValueError):
+        similarities_to_pmf(SIMS, temperature=0)

@@ -1,8 +1,14 @@
+"""Semantic Similarity Rating math. Pure numpy, no API calls."""
+
 import numpy as np
 
+
 def cosine_similarity(a, b):
-    cs = (np.dot(a,b))/(np.linalg.norm(a) * np.linalg.norm(b))
-    return cs
+    norm = np.linalg.norm(a) * np.linalg.norm(b)
+    if norm == 0:
+        return 0.0
+    return float(np.dot(a, b) / norm)
+
 
 def similarities_to_pmf(sims, temperature=1.0, epsilon=0.0):
     if temperature <= 0:
@@ -15,3 +21,25 @@ def similarities_to_pmf(sims, temperature=1.0, epsilon=0.0):
     pmf = shifted / shifted.sum()
     pmf = pmf ** (1 / temperature)
     return pmf / pmf.sum()
+
+
+def score_response(response_vec, anchor_set_vecs, temperature=1.0, epsilon=0.0):
+    """Average the PMFs from every anchor set. anchor_set_vecs is (sets, 5, dims)."""
+    pmfs = [
+        similarities_to_pmf(
+            [cosine_similarity(response_vec, anchor) for anchor in anchor_set],
+            temperature,
+            epsilon,
+        )
+        for anchor_set in anchor_set_vecs
+    ]
+    return np.mean(pmfs, axis=0)
+
+
+def mean_intent(pmf):
+    return float(np.dot(np.arange(1, len(pmf) + 1), pmf))
+
+
+def ks_similarity(pmf_a, pmf_b):
+    """1 minus the largest gap between the two CDFs; 1.0 means identical."""
+    return float(1 - np.max(np.abs(np.cumsum(pmf_a) - np.cumsum(pmf_b))))
