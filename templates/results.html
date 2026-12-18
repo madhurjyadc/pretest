@@ -5,7 +5,7 @@
     {% if row %}
     <div class="score"><span class="big num">{{ '%.2f'|format(row.ssr_mean) }}</span><span class="muted num">/5</span><span class="rank muted num">#{{ rank }}</span></div>
     <div class="bars" role="img" aria-label="Share of people by intent 1 to 5">
-      {% for i in range(5) %}<div class="bar"><i class="ssr" style="height:{{ (row.ssr_pmf[i] * 100)|round }}%"></i><i class="dlr" style="height:{{ (row.dlr_pmf[i] * 100)|round }}%"></i></div>{% endfor %}
+      {% for i in range(5) %}<div class="bar"><i class="ssr" style="height:{{ (row.ssr_pmf[i] / (row.ssr_pmf|max) * 40)|round }}px"></i><small class="muted num">{{ i + 1 }}</small></div>{% endfor %}
     </div>
     {% else %}<div class="muted">{{ name }}</div>{% endif %}
   </figcaption>
