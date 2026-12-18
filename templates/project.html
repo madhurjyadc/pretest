@@ -1,56 +1,110 @@
 {% extends "base.html" %}
+{% from "results.html" import tile, quotes %}
 {% block title %}{{ brief.name }} · Pretest{% endblock %}
+{% block head %}<style>
+  .tile .x { position:absolute; top:8px; right:8px; width:28px; height:28px; padding:0; border-radius:50%; background:rgba(255,255,255,.92); font-size:16px; opacity:0; }
+  .tile:hover .x, .tile:focus-within .x { opacity:1; }
+  @media (hover:none) { .tile .x { opacity:1; } }
+  .add { border:1px dashed var(--control); border-radius:8px; min-height:200px; display:grid; place-items:center; text-align:center; color:var(--muted); background:transparent; height:auto; font-weight:400; padding:16px; }
+  .add:hover { background:var(--surface); }
+  body.drag .add { border-color:var(--chart-3); color:var(--text); background:var(--surface); }
+  body.drag::after { content:""; position:fixed; inset:8px; border:2px dashed var(--chart-3); border-radius:8px; pointer-events:none; }
+  .people { background:var(--surface); border:1px solid var(--border); border-radius:8px; }
+  .person { border-top:1px solid var(--rule); } .person:first-child { border-top:0; }
+  .person summary { display:flex; align-items:center; gap:12px; padding:12px 16px; cursor:pointer; list-style:none; flex-wrap:wrap; }
+  .person summary::-webkit-details-marker { display:none; }
+  .person summary:hover { background:#fafafa; }
+  .av { width:32px; height:32px; border-radius:50%; background:var(--raised); display:grid; place-items:center; font-size:12px; font-weight:500; flex:none; }
+  .pname { font-weight:500; } .pocc { flex:1; min-width:120px; }
+  .pill { background:var(--raised); color:#3d3d3d; border-radius:999px; padding:0 8px; font-size:12px; line-height:20px; }
+  .notes { padding:0 16px 16px 60px; margin:0; max-width:760px; }
+  dialog { border:1px solid var(--border); border-radius:8px; padding:0 var(--pad) var(--pad); width:min(520px, calc(100vw - 32px)); box-shadow:0 8px 32px rgba(0,0,0,.12); }
+  dialog::backdrop { background:rgba(0,0,0,.3); }
+  dialog.wide { width:min(720px, calc(100vw - 32px)); } dialog textarea { min-height:360px; font:12px/1.5 Geist, system-ui, sans-serif; }
+  dialog h2 { padding:var(--pad) 0 0; } dialog .actions { margin-top:24px; justify-content:flex-end; }
+  .link { background:none; height:auto; padding:0; color:var(--muted); font-weight:400; } .link:hover { background:none; color:var(--text); }
+  form.inline { display:inline; }
+</style>{% endblock %}
 {% block body %}
-<p><a href="/">All projects</a></p>
-<h1>{{ brief.name }}</h1>
-<p class="muted">{{ brief.description }}</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-
-<details class="card"><summary><b>1. Brief</b> <span class="muted">· who it's for: {{ brief.audience }}</span></summary>
-  <form method="post" action="/p/{{ slug }}/brief">{% include "brief_fields.html" %}<p><button>Save brief</button></p></form>
-</details>
-
-<div class="card">
-  <div class="row" style="justify-content:space-between"><h2>2. Personas ({{ personas|length }})</h2>
-    <form method="post" action="/p/{{ slug }}/personas/generate"><button {{ 'disabled' if running }}>{{ 'Regenerate' if personas else 'Generate' }} personas from brief</button></form></div>
-  {% if personas %}
-  <table><tr><th>Who</th><th>Age</th><th>Budget</th><th>Skepticism</th><th>Notes</th></tr>
-  {% for p in personas %}<tr><td><b>{{ p.name }}</b><br><span class="muted">{{ p.occupation }}</span></td><td class="num">{{ p.age }}</td><td>{{ p.budget }}</td><td>{{ p.skepticism }}</td><td>{{ p.budget_note }} {{ p.traits }}</td></tr>{% endfor %}
-  </table>
-  <details><summary class="muted">Edit personas as JSON</summary>
-    <form method="post" action="/p/{{ slug }}/personas"><textarea class="code" name="personas">{{ personas_json }}</textarea><p><button>Save personas</button></p></form>
-  </details>
-  {% else %}<p class="muted">Ages and budgets are spread evenly across your brief, so the panel can't all be the same person. Gemini writes the details.</p>{% endif %}
+<div>
+  <div class="head">
+    <div><h1>{{ brief.name }}</h1><p class="muted">{{ brief.audience }}</p></div>
+    <div class="actions">
+      <button type="button" data-open="edit">Edit</button>
+      <form method="post" action="/p/{{ slug }}/run" class="inline"><button class="primary num" id="run" {{ 'disabled' if running or not personas or not images else '' }} {% if not personas or not images %}title="Add images and people first"{% endif %}>{% if running %}{{ status.done }} / {{ status.total }}{% else %}Run{% endif %}</button></form>
+    </div>
+  </div>
+  {% if error or status.error %}<p class="error" id="err">{{ error or status.error }}</p>{% endif %}
 </div>
 
-<div class="card">
-  <h2>3. Screenshots ({{ shots|length }})</h2>
-  <p class="muted">Two versions of the same page compare best: the ranking is the reliable part, not the absolute score.</p>
-  <div class="grid">{% for s in shots %}
-    <div><img src="/p/{{ slug }}/img/{{ s }}" style="width:100%;border:1px solid var(--line);border-radius:6px">
-      <div class="row" style="justify-content:space-between"><small>{{ s }}</small>
-      <form method="post" action="/p/{{ slug }}/delete/{{ s }}"><button class="ghost">Remove</button></form></div></div>
-  {% endfor %}</div>
-  <form method="post" action="/p/{{ slug }}/upload" enctype="multipart/form-data" class="row" style="margin-top:12px">
-    <input type="file" name="files" accept=".png,.jpg,.jpeg" multiple required style="width:auto"><button>Upload</button></form>
-</div>
+<section id="drop">
+  <div class="tiles">
+    {% for img in images %}{% call tile(img.name, img.url, img.result, loop.index) %}
+      <form method="post" action="/p/{{ slug }}/delete/{{ img.name }}"><button class="x" aria-label="Remove image">×</button></form>
+    {% endcall %}{% endfor %}
+    <button type="button" class="add" id="add">Paste, drop or choose</button>
+  </div>
+  <input type="file" id="file" accept=".png,.jpg,.jpeg" multiple hidden>
+</section>
 
-<div class="card">
-  <h2>4. Run</h2>
-  <p class="muted">{{ calls }} API calls, about {{ minutes }} min on the free tier. Already finished answers are reused.</p>
-  <form method="post" action="/p/{{ slug }}/run" class="row"><button id="run" {{ 'disabled' if running or not personas or not shots }}>Run test</button><span id="status" class="muted"></span></form>
-</div>
+<section>
+  <div class="section-head"><h2>People <span class="muted num">{{ personas|length }}</span></h2>
+    <div class="actions">
+      {% if personas %}<button type="button" class="link" data-open="people">Edit JSON</button>{% endif %}
+      <form method="post" action="/p/{{ slug }}/personas/generate" class="inline"><button {{ 'disabled' if running }}>{{ 'Regenerate' if personas else 'Generate' }}</button></form>
+    </div>
+  </div>
+  {% if personas %}<div class="people">{% for p in personas %}
+    <details class="person"><summary>
+      <span class="av">{{ (p.name.split()|map('first')|join(''))[:2] }}</span>
+      <span class="pname">{{ p.name }}</span><span class="muted num">{{ p.age }}</span><span class="muted pocc">{{ p.occupation }}</span>
+      <span class="pill">{{ p.budget }} budget</span><span class="pill">{{ p.skepticism }} skepticism</span>
+    </summary><p class="notes muted">{{ p.budget_note }} {{ p.traits }}</p></details>{% endfor %}
+  </div>{% endif %}
+</section>
 
-<iframe id="report" src="/p/{{ slug }}/report" style="width:100%;height:1600px;border:0"></iframe>
+{% if rows %}<section><h2 class="section-head">What they said</h2>{{ quotes(rows) }}</section>{% endif %}
+
+<dialog id="edit"><h2>Edit</h2>
+  <form method="post" action="/p/{{ slug }}/brief">{% include "brief_fields.html" %}
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div></form>
+</dialog>
+<dialog id="people" class="wide"><h2>People</h2>
+  <form method="post" action="/p/{{ slug }}/personas"><textarea name="personas" aria-label="People as JSON">{{ personas_json }}</textarea>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div></form>
+</dialog>
 
 <script>
-async function poll() {
-  const s = await (await fetch("/p/{{ slug }}/status")).json();
-  const el = document.getElementById("status");
-  if (s.state === "running") { el.textContent = `Running… ${s.done}/${s.total} answers`; setTimeout(poll, 3000); }
-  else if (s.state === "error") { el.textContent = s.error; el.className = "error"; }
-  else if (s.state === "done" && {{ 'true' if running else 'false' }}) { location.reload(); }
+const slug = {{ slug|tojson }};
+document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => document.getElementById(b.dataset.open).showModal());
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+async function upload(files) {
+  const images = [...files].filter(f => f.type.startsWith("image/"));
+  if (!images.length) return;
+  const data = new FormData();
+  // Pasted blobs are all named image.png and would overwrite each other.
+  images.forEach((f, i) => data.append("files", f, f.name === "image.png" || !f.name ? `paste-${Date.now()}-${i}.png` : f.name));
+  await fetch(`/p/${slug}/upload`, { method: "POST", body: data });
+  location.reload();
 }
-poll();
+const picker = document.getElementById("file");
+document.getElementById("add").onclick = () => picker.click();
+picker.onchange = () => upload(picker.files);
+addEventListener("paste", e => { if (!e.target.closest("input, textarea")) upload(e.clipboardData.files); });
+let depth = 0;
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; document.body.classList.add("drag"); } });
+addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) { depth = 0; document.body.classList.remove("drag"); } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; document.body.classList.remove("drag"); upload(e.dataTransfer.files); });
+
+{% if running %}
+(async function poll() {
+  const s = await (await fetch(`/p/${slug}/status`)).json();
+  if (s.state === "running") { document.getElementById("run").textContent = `${s.done} / ${s.total}`; setTimeout(poll, 3000); }
+  else location.reload();
+})();
+{% endif %}
 </script>
 {% endblock %}

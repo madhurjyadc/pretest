@@ -1,13 +1,21 @@
 {% extends "base.html" %}
+{% block head %}<style>
+  .rows { display:grid; }
+  .proj { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 24px; padding:16px; background:var(--surface); border:1px solid var(--border); border-top:0; align-items:center; }
+  .proj:first-child { border-top:1px solid var(--border); border-radius:8px 8px 0 0; } .proj:last-child { border-radius:0 0 8px 8px; } .proj:only-child { border-radius:8px; }
+  .proj:hover { background:#fafafa; }
+  .proj .name { font-weight:500; grid-column:1; } .proj p { grid-column:1; } .proj .stats span { white-space:nowrap; } .proj p { margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .proj .stats { grid-row:1 / 3; grid-column:2; display:flex; gap:24px; align-items:baseline; }
+  .proj .best { color:var(--chart-3); font-size:16px; font-weight:500; min-width:40px; text-align:right; }
+  @media (max-width:640px) { .proj .stats { grid-row:auto; grid-column:1; gap:16px; } }
+</style>{% endblock %}
 {% block body %}
-<h1>Pretest</h1>
-<p class="muted">Show a screenshot to synthetic people and see who would buy or sign up, and why.</p>
-<div class="card">
-  <h2>Projects</h2>
-  {% for slug in projects %}<p><a href="/p/{{ slug }}">{{ slug }}</a></p>{% else %}<p class="muted">No projects yet.</p>{% endfor %}
-</div>
-<div class="card">
-  <h2>New project</h2>
-  <form method="post" action="/new">{% include "brief_fields.html" %}<p><button>Create project</button></p></form>
+<div class="head"><h1>Projects</h1><a class="btn primary" href="/new">New project</a></div>
+<div class="rows">{% for p in projects %}
+  <a class="proj" href="/p/{{ p.slug }}">
+    <span class="name">{{ p.brief.name }}</span>
+    <p class="muted">{{ p.brief.audience }}</p>
+    <span class="stats num muted"><span>{{ p.images }} images</span><span>{{ p.people }} people</span><span class="best">{{ '%.2f'|format(p.best) if p.best is not none else '–' }}</span></span>
+  </a>{% endfor %}
 </div>
 {% endblock %}

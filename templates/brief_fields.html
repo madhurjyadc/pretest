@@ -1,9 +1,5 @@
-<label>Product name</label><input name="name" required value="{{ brief.name if brief else '' }}">
-<label>What it is (include the price if it matters)</label><textarea name="description" required>{{ brief.description if brief else '' }}</textarea>
-<label>Who it's for</label><textarea name="audience" required>{{ brief.audience if brief else '' }}</textarea>
-<div class="two">
-  <div><label>Youngest persona</label><input name="age_min" type="number" min="16" max="90" required value="{{ brief.age_min if brief else 19 }}"></div>
-  <div><label>Oldest persona</label><input name="age_max" type="number" min="16" max="90" required value="{{ brief.age_max if brief else 65 }}"></div>
-</div>
-<label>What should they decide?</label>
-<select name="action">{% for a in actions %}<option value="{{ a }}" {{ 'selected' if brief and brief.action == a }}>{{ a }}</option>{% endfor %}</select>
+<div class="f"><label>Name</label><input name="name" required value="{{ brief.name if brief else '' }}"></div>
+<div class="f"><label>Ages</label><div class="ages"><input class="num" name="age_min" type="number" min="16" max="90" required value="{{ brief.age_min if brief else 19 }}" aria-label="Youngest"><span class="muted">to</span><input class="num" name="age_max" type="number" min="16" max="90" required value="{{ brief.age_max if brief else 65 }}" aria-label="Oldest"></div></div>
+<div class="f"><label>What is it?</label><textarea name="description" required placeholder="Weekly meal kit, $60/week">{{ brief.description if brief else '' }}</textarea></div>
+<div class="f"><label>Who is it for?</label><textarea name="audience" required placeholder="Busy parents in the US who cook at home">{{ brief.audience if brief else '' }}</textarea></div>
+<div class="f"><label>They decide to</label><div class="seg">{% for a in actions %}<label><input type="radio" name="action" value="{{ a }}" {{ 'checked' if (brief.action if brief else actions|first) == a }}><span>{{ a }}</span></label>{% endfor %}</div></div>

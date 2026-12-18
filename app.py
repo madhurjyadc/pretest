@@ -53,11 +53,21 @@ def brief_from_form():
     }
 
 
+def project_images(path, rows):
+    """Image tiles in rank order: scored best first, then unscored by name."""
+    scored = {r["name"]: r for r in rows}
+    names = [s.name for s in proj.screenshots(path)]
+    names.sort(key=lambda n: (n not in scored, -scored[n]["ssr_mean"] if n in scored else 0, n))
+    slug = path.name
+    return [{"name": n, "url": f"/p/{slug}/img/{n}", "result": scored.get(n)} for n in names]
+
+
 def render_project(slug, error=None):
     path = project_dir(slug)
     personas = proj.read_json(path / "personas.json", [])
-    shots = proj.screenshots(path)
-    calls = 3 * len(personas) * len(shots)
+    rows = report.summarize(path)
+    status = {"state": "idle", "done": 0, "total": 0, "error": None, **runs.get(slug, {})}
+    images = project_images(path, rows)
     return render_template(
         "project.html",
         slug=slug,
@@ -65,17 +75,34 @@ def render_project(slug, error=None):
         actions=ACTIONS,
         personas=personas,
         personas_json=json.dumps(personas, indent=2),
-        shots=[s.name for s in shots],
-        calls=calls,
-        minutes=round(calls * exp.REQUEST_DELAY_S / 60),
-        running=runs.get(slug, {}).get("state") == "running",
+        images=images,
+        rows=rows,
+        status=status,
+        running=status["state"] == "running",
         error=error,
     )
 
 
+def project_card(slug):
+    path = proj.PROJECTS_DIR / slug
+    rows = report.summarize(path)
+    return {
+        "slug": slug,
+        "brief": proj.read_json(path / "brief.json", {}),
+        "images": len(proj.screenshots(path)),
+        "people": len(proj.read_json(path / "personas.json", [])),
+        "best": rows[0]["ssr_mean"] if rows else None,
+    }
+
+
 @app.get("/")
 def index():
-    return render_template("index.html", projects=proj.list_projects(), brief=None, actions=ACTIONS)
+    return render_template("index.html", projects=[project_card(s) for s in proj.list_projects()])
+
+
+@app.get("/new")
+def new_form():
+    return render_template("new.html", brief=None, actions=ACTIONS)
 
 
 @app.post("/new")
