@@ -1,44 +1,8 @@
 {% extends "base.html" %}
-{% block title %}{{ brief.name }} · Pretest report{% endblock %}
-{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>{% endblock %}
+{% from "results.html" import tile, quotes %}
+{% block title %}{{ brief.name }} · Pretest{% endblock %}
 {% block body %}
-<h1>{{ brief.name }} · report</h1>
-{% if not rows %}<p class="muted">No results yet. Add personas and screenshots, then run the test.</p>{% else %}
-<p class="muted">Mean intent from 1 (definitely wouldn't {{ brief.action }}) to 5 (definitely would). SSR is the paper's method; DLR asks for a number directly and tends to cluster at 3. Trust the ranking more than the absolute score, and treat gaps smaller than the ± as noise.</p>
-<div class="card"><h2>Ranking</h2>
-<table><tr><th>#</th><th>Screenshot</th><th>SSR mean</th><th>DLR mean</th><th>People</th></tr>
-{% for r in rows %}<tr><td>{{ loop.index }}</td><td>{{ r.name }}</td><td class="num"><b>{{ '%.2f'|format(r.ssr_mean) }}</b> ± {{ '%.2f'|format(r.ssr_se) }}</td><td class="num">{{ '%.2f'|format(r.dlr_mean) if r.dlr_mean is not none else '–' }}</td><td class="num">{{ r.n }}</td></tr>{% endfor %}
-</table></div>
-
-{% for r in rows %}
-<div class="card">
-  <h2>{{ loop.index }}. {{ r.name }}</h2>
-  <div class="two">
-    <img src="{{ r.image }}" style="width:100%;max-height:520px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:6px">
-    <div>
-      <p class="num" style="font-size:22px;margin:0"><b>{{ '%.2f'|format(r.ssr_mean) }}</b> <span class="muted" style="font-size:14px">SSR · DLR {{ '%.2f'|format(r.dlr_mean) if r.dlr_mean is not none else '–' }}{% if r.agreement is not none %} · method agreement {{ '%.0f'|format(r.agreement * 100) }}%{% endif %}</span></p>
-      <canvas id="chart{{ loop.index }}" height="220"></canvas>
-    </div>
-  </div>
-  <h3 style="font-size:15px;margin:18px 0 6px">What people said, lowest intent first</h3>
-  <table>{% for q in r.quotes %}
-    <tr><td class="num" style="color:{{ 'var(--low)' if q.ssr < 2.5 else 'inherit' }}"><b>{{ '%.2f'|format(q.ssr) }}</b></td>
-    <td style="width:30%"><b>{{ q.persona.name }}</b>, {{ q.persona.age }}<br><span class="muted">{{ q.persona.occupation }} · {{ q.persona.budget }} budget</span></td>
-    <td>“{{ q.text }}”</td></tr>{% endfor %}
-  </table>
-</div>
-{% endfor %}
-<script>
-const rows = {{ rows|map(attribute='ssr_pmf')|list|tojson }}, dlr = {{ rows|map(attribute='dlr_pmf')|list|tojson }};
-const css = getComputedStyle(document.documentElement);
-rows.forEach((ssr, i) => new Chart(document.getElementById(`chart${i + 1}`), {
-  type: "bar",
-  data: { labels: ["1", "2", "3", "4", "5"], datasets: [
-    { label: "DLR (asked for a number)", data: dlr[i], backgroundColor: css.getPropertyValue("--dlr") },
-    { label: "SSR (paper's method)", data: ssr, backgroundColor: css.getPropertyValue("--ssr") } ] },
-  options: { scales: { y: { min: 0, max: 1, title: { display: true, text: "share of people" } },
-                       x: { title: { display: true, text: "purchase / sign-up intent" } } } }
-}));
-</script>
-{% endif %}
+<div class="head"><div><h1>{{ brief.name }}</h1><p class="muted">{{ brief.audience }}</p></div></div>
+<div class="tiles">{% for r in rows %}{{ tile(r.name, r.src, r, loop.index) }}{% endfor %}</div>
+<section><h2 class="section-head">What they said</h2>{{ quotes(rows) }}</section>
 {% endblock %}

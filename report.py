@@ -40,7 +40,6 @@ def summarize(project_dir):
         dlr_pmf = np.bincount(ratings, minlength=6)[1:] / max(len(ratings), 1)
         rows.append({
             "name": img.name,
-            "image": thumbnail_uri(img),
             "n": len(pairs),
             "ssr_mean": float(means.mean()),
             "ssr_se": float(means.std(ddof=1) / np.sqrt(len(means))) if len(means) > 1 else 0.0,
@@ -59,7 +58,10 @@ def summarize(project_dir):
 
 def build_html(project_dir):
     brief = proj.read_json(project_dir / "brief.json", {})
-    return TEMPLATES.get_template("report.html").render(brief=brief, rows=summarize(project_dir))
+    rows = summarize(project_dir)
+    for row in rows:
+        row["src"] = thumbnail_uri(project_dir / "samples" / row["name"])
+    return TEMPLATES.get_template("report.html").render(brief=brief, rows=rows)
 
 
 if __name__ == "__main__":
