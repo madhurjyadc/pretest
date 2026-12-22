@@ -3,6 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
+from benchmark_panel import split_answers
 from llm import flesh_out_personas, rate_sentences
 from ssr import (
     ks_similarity,
@@ -78,6 +79,12 @@ def test_personas_are_written_without_seeing_the_product():
     assert "Commuters" in seen[0]
     assert "Zorblat" not in seen[0]
     assert "Doorstep" not in seen[0]
+
+
+def test_split_answers_needs_exactly_the_asked_number():
+    text = "1. I'd pass. It costs $3.50.\n\n2. **I'd buy it.** Good price."
+    assert split_answers(text, 2) == ["I'd pass. It costs $3.50.", "I'd buy it. Good price."]
+    assert split_answers(text, 3) is None
 
 
 def test_rate_sentences_rejects_a_reply_with_a_missing_rating():
