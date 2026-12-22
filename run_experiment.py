@@ -14,11 +14,12 @@ import llm
 import project as proj
 from anchors import ANCHOR_SETS
 from llm import ClaudeCode, Gemini, QuotaExhausted
-from ssr import mean_intent, score_response
+from ssr import mean_intent, opening_sentence, score_response
 
 VISION_BACKEND = "claude-code"  # "claude-code" (your Claude subscription) or "gemini"
 VISION_MODEL = "haiku"  # with the gemini backend, e.g. "gemini-3.8-flash"
-MODEL_ID = f"{VISION_BACKEND}:{VISION_MODEL}"
+METHOD = "v2"  # bump when the reaction prompt or scoring changes, so old answers never mix in
+MODEL_ID = f"{VISION_BACKEND}:{VISION_MODEL}:{METHOD}"
 EMBED_MODEL = "gemini-embedding-001"
 REQUEST_DELAY_S = 6.5
 ANCHOR_CACHE = Path(__file__).parent / "anchor_embeddings.npz"
@@ -84,7 +85,8 @@ def run(project_dir, ask, embedder, on_progress=lambda done, total: None):
         if "ssr_pmf" not in record:
             pmf = None
             if record["ssr_text"]:
-                pmf = score_response(embedder.embed([record["ssr_text"]])[0], anchors)
+                decision = opening_sentence(record["ssr_text"])
+                pmf = score_response(embedder.embed([decision])[0], anchors)
             record["ssr_pmf"] = None if pmf is None else pmf.round(4).tolist()
             record["ssr_mean"] = None if pmf is None else round(mean_intent(pmf), 3)
             proj.write_json(results_path, results)

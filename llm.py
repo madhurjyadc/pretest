@@ -12,6 +12,7 @@ from google import genai
 from google.genai import errors, types
 
 ACTIONS = {"buy": "buy this product", "sign up": "sign up for this"}
+USUALLY = {"buy": "buy this kind of product", "sign up": "sign up for this kind of service"}
 RETRYABLE = {429, 500, 503}
 MAX_ATTEMPTS = 6
 
@@ -47,12 +48,20 @@ def direct_rating(ask, image, mime, persona, action):
     return raw, int(digit.group()) if digit else None
 
 
-def reaction(ask, image, mime, persona, action):
-    question = (
-        f"How likely are you to {ACTIONS[action]}? Give your honest reaction in 2-3 "
-        "sentences: what draws you in or puts you off."
+def reaction_question(action):
+    """Benchmarked wording: see benchmark_grocery.py before changing it."""
+    return (
+        f"How likely are you to {ACTIONS[action]}? First judge whether people like you "
+        f"usually {USUALLY[action]}, and whether the price, if shown, is a bargain, normal or "
+        "expensive for it. Do not invent details about your life beyond what you were told.\n"
+        "Start with one short sentence that says how likely you are to do it, in words only: "
+        "no numbers, scores or odds. Be decisive if you are sure and say so if you are torn. "
+        "Then give your honest reasons in 1-2 sentences."
     )
-    return ask(_system_prompt(persona), question, image, mime)
+
+
+def reaction(ask, image, mime, persona, action):
+    return ask(_system_prompt(persona), reaction_question(action), image, mime)
 
 
 def flesh_out_personas(ask, brief, skeletons):

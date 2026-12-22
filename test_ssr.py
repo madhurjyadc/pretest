@@ -3,7 +3,13 @@ import warnings
 import numpy as np
 import pytest
 
-from ssr import ks_similarity, mean_intent, score_response, similarities_to_pmf
+from ssr import (
+    ks_similarity,
+    mean_intent,
+    opening_sentence,
+    score_response,
+    similarities_to_pmf,
+)
 
 SIMS = [0.71, 0.73, 0.75, 0.79, 0.77]
 
@@ -49,3 +55,10 @@ def test_ks_similarity():
 def test_non_positive_temperature_is_rejected():
     with pytest.raises(ValueError):
         similarities_to_pmf(SIMS, temperature=0)
+
+
+def test_opening_sentence_keeps_the_decision_and_drops_the_reasons():
+    assert opening_sentence("  I'd pass. It looks great, though.") == "I'd pass."
+    assert opening_sentence("No way! At $3.50 it's too much.") == "No way!"
+    assert opening_sentence("At $3.50 I'd buy it") == "At $3.50 I'd buy it"
+    assert opening_sentence("") == ""

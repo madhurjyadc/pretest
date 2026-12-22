@@ -1,6 +1,14 @@
 """Semantic Similarity Rating math. Pure numpy, no API calls."""
 
+import re
+
 import numpy as np
+
+
+def opening_sentence(text):
+    """The sentence that states the decision. Reasons after it mix pros and cons,
+    which pulls a clear "no" towards the middle of the scale."""
+    return re.split(r"(?<=[.!?])\s+", text.strip(), maxsplit=1)[0]
 
 
 def cosine_similarity(a, b):
