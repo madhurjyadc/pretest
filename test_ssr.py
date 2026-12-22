@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
-from llm import flesh_out_personas
+from llm import flesh_out_personas, rate_sentences
 from ssr import (
     ks_similarity,
     mean_intent,
@@ -78,3 +78,9 @@ def test_personas_are_written_without_seeing_the_product():
     assert "Commuters" in seen[0]
     assert "Zorblat" not in seen[0]
     assert "Doorstep" not in seen[0]
+
+
+def test_rate_sentences_rejects_a_reply_with_a_missing_rating():
+    assert rate_sentences(lambda *_: "1: 1.2\n2: 4", ["No.", "Sure."]) == [1.2, 4.0]
+    with pytest.raises(ValueError, match="expected 2 ratings"):
+        rate_sentences(lambda *_: "1: 1.2", ["No.", "Sure."])

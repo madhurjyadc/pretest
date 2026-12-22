@@ -64,6 +64,25 @@ def reaction(ask, image, mime, persona, action):
     return ask(_system_prompt(persona), reaction_question(action), image, mime)
 
 
+def rate_sentences(ask, sentences):
+    """Score how likely each speaker is to act, 1.0 to 5.0. The rater sees only the sentences."""
+    listing = "\n".join(f"{i}. {sentence}" for i, sentence in enumerate(sentences, 1))
+    prompt = (
+        "Each line is one person's statement about whether they will buy or sign up for "
+        "something. Rate how likely that person is to do it: 1.0 definitely not, 2.0 probably "
+        "not, 3.0 torn, 4.0 probably, 5.0 definitely. Use decimals for shades in between. "
+        f"Judge only the words.\n\n{listing}\n\n"
+        f"Reply with only {len(sentences)} lines, each like 7: 3.5 (line number, colon, rating)."
+    )
+    raw = ask("You are a careful survey coder.", prompt)
+    found = re.findall(r"^\W*(\d+)\W*:\W*([\d.]+)", raw, re.MULTILINE)
+    ratings = [float(rating) for _, rating in found]
+    in_order = [int(number) for number, _ in found] == list(range(1, len(sentences) + 1))
+    if not in_order or not all(1 <= r <= 5 for r in ratings):
+        raise ValueError(f"expected {len(sentences)} ratings from 1 to 5, got: {raw[:200]}")
+    return ratings
+
+
 def flesh_out_personas(ask, brief, skeletons):
     """Fill in name, occupation, budget_note and traits. Age and budget come fixed.
 
