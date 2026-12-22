@@ -65,15 +65,19 @@ def reaction(ask, image, mime, persona, action):
 
 
 def flesh_out_personas(ask, brief, skeletons):
-    """Fill in name, occupation, budget_note and traits. Age and budget come fixed."""
+    """Fill in name, occupation, budget_note and traits. Age and budget come fixed.
+
+    The prompt never sees the product: people who know it arrive with ready-made opinions
+    and repeat those instead of reacting to the page.
+    """
     prompt = (
-        f"Product: {brief['name']}. {brief['description']}\n"
         f"Target audience: {brief['audience']}\n\n"
         "Write one realistic, distinct person for each skeleton below. Keep the given "
         "age, budget and skepticism exactly. Make them varied, not idealised fans. Return "
         "only a JSON list in the same order, each with: name, occupation (one short phrase), "
-        "budget_note (one sentence on how they spend), traits (one sentence on attitude "
-        "and what makes them skeptical).\n"
+        "budget_note (one sentence on how they spend in general), traits (one sentence on "
+        "daily life and how they decide what to buy). Facts about the person only: no "
+        "opinions about any specific product, service, offer or brand.\n"
         f"{json.dumps(skeletons)}"
     )
     raw = ask("You write realistic consumer research personas.", prompt, temperature=1.0)

@@ -3,6 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
+from llm import flesh_out_personas
 from ssr import (
     ks_similarity,
     mean_intent,
@@ -62,3 +63,18 @@ def test_opening_sentence_keeps_the_decision_and_drops_the_reasons():
     assert opening_sentence("No way! At $3.50 it's too much.") == "No way!"
     assert opening_sentence("At $3.50 I'd buy it") == "At $3.50 I'd buy it"
     assert opening_sentence("") == ""
+
+
+def test_personas_are_written_without_seeing_the_product():
+    seen = []
+
+    def ask(system, prompt, **_):
+        seen.append(system + prompt)
+        return '[{"name": "Asha"}]'
+
+    brief = {"name": "Zorblat", "description": "Doorstep repairs", "audience": "Commuters"}
+    people = flesh_out_personas(ask, brief, [{"id": "p1", "age": 30}])
+    assert people == [{"name": "Asha", "id": "p1", "age": 30}]
+    assert "Commuters" in seen[0]
+    assert "Zorblat" not in seen[0]
+    assert "Doorstep" not in seen[0]
