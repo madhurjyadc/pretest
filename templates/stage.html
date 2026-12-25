@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "bits.html" import new_audience %}
+{% block title %}{{ state.brief.name }} · Pretest Labs{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/stage.css"><link rel="preload" href="/static/people.json" as="fetch" crossorigin>{% endblock %}
+{% block main %}
+<header class="bar"><a class="crumb" href="/project/{{ state.project.id }}">{{ state.project.name }}</a><input id="name" aria-label="Name of this test" maxlength="120" spellcheck="false" autocomplete="off"><div class="does" id="does"></div></header>
+<div class="body">
+  <div class="head" id="head" aria-live="polite"><h1></h1><p class="soft"></p></div>
+  <section id="compose">
+    <ol id="options" aria-label="Versions to compare"></ol>
+    <div class="sentence"><span>Ask</span><details id="asking"><summary></summary><div class="pop"><div id="asked"></div><button class="btn" type="button" data-open="new-audience">New audience</button></div></details>
+      <label for="action">if they would</label><select id="action">{% for a in ACTIONS %}<option>{{ a }}</option>{% endfor %}</select>
+      <label for="situation">when they see it</label><input id="situation" maxlength="400" autocomplete="off" placeholder="anywhere"></div>
+    <div class="go" id="go"></div>
+  </section>
+  <div id="who" role="group" aria-label="Audience"></div>
+  <div id="tabs" role="tablist" aria-label="Options"></div>
+</div>
+<section id="stage" aria-label="The crowd"><canvas id="crowd" data-place="{{ project.place }}"></canvas>
+  <p class="count yes"><strong></strong><span></span><small></small></p><p class="count no"><strong></strong><span></span></p><div id="bubbles"></div>
+  <div id="launch" aria-live="polite"></div>
+</section>
+<section class="body" id="detail"></section>
+<aside id="talk" aria-label="Conversation" hidden></aside>
+<div id="share" class="menu" hidden></div>
+<dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete this test?</h2><p>A copy stays on this computer, in projects/.trash.</p><form method="post" action="/p/{{ state.slug }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>
+{{ new_audience(state.project.id) }}
+<dialog id="big"><img alt=""></dialog>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+<script type="application/json" id="state">{{ state|tojson }}</script>
+<script type="module" src="/static/stage.js"></script>
+{% endblock %}
