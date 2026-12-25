@@ -1,6 +1,6 @@
 """Projects and audiences, and how a test uses them.
 
-    projects/.library/projects/<id>.json    {id, name, about, tint, place, learned}
+    projects/.library/projects/<id>.json    {id, name, about, owner, tint, place, learned}
     projects/.library/audiences/<id>.json   {id, project, name, audience, age_min, age_max, facts, people, seed}
 
 A test (a folder owned by project.py) names its project and its audiences in brief.json. When it
@@ -10,6 +10,7 @@ changes a finished result; the next run picks the changes up.
 
 import re
 import time
+from pathlib import Path
 
 import project as proj
 
@@ -25,6 +26,7 @@ PLACES = {
     "office": "work team saas develop engineer freelanc invoice job software bank code",
     "park": "hike hiking outdoor run fitness dog walk garden weekend",
 }
+KNOWN_CROWDS = Path(__file__).parent / "known_crowds.json"
 ASKED = ("audience", "age_min", "age_max", "facts", "people")  # what makes an answer out of date
 
 
@@ -74,9 +76,24 @@ def project(id_):
     return _get("projects", id_)
 
 
-def create_project(name, about=""):
-    used = [p.get("tint") for p in projects()]
-    return _create("projects", name, about=about, tint=min(TINTS, key=used.count), learned=None)
+def next_tint(among):
+    used = [p.get("tint") for p in among]
+    return min(TINTS, key=used.count)
+
+
+def create_project(name, about="", owner=None, tint=None, place=None):
+    """owner is the id of an account, or None where nobody has to sign in."""
+    return _create(
+        "projects", name, about=about, owner=owner, tint=tint or next_tint(projects()), learned=None,
+        **({"place": place} if place in PLACES else {}),
+    )
+
+
+def adopt_unowned(owner):
+    """Projects from before anyone signed in go to this account."""
+    for project_ in projects():
+        if not project_.get("owner"):
+            save_project(project_["id"], owner=owner)
 
 
 def place(project_):
@@ -147,12 +164,21 @@ def crowds(test):
     return result
 
 
-def freeze(test, past=()):
-    """Copy the audiences as they are now into the test, with the real results known so far."""
+def known_crowds():
+    """Real answers of real crowds that come with Pretest: {kind: {about, action, source, results}}."""
+    return proj.read_json(KNOWN_CROWDS, {})
+
+
+def freeze(test, past=(), alike=None):
+    """Copy the audiences as they are now into the test, with the real results known so far.
+
+    alike is {audience id: the kind in known_crowds() this test is an example of}.
+    """
     frozen = proj.read_json(test / "crowds.json", {})
     for id_ in proj.read_json(test / "brief.json", {}).get("audiences", []):
         if now := audience(id_):
-            frozen[id_] = _copy(now) | {"past": list(past)}
+            kind = (alike or {}).get(id_)
+            frozen[id_] = _copy(now) | {"past": list(past)} | ({"alike": kind} if kind else {})
     proj.write_json(test / "crowds.json", frozen)
 
 

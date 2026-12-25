@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+import accounts
 import app as web
 import library
 import llm
@@ -22,9 +23,12 @@ class FakeCrowd:
     def __init__(self):
         self.prompts = []
         self.forecasts = []
+        self.kind = "none"
 
     def __call__(self, system, prompt, image=None, mime=None, temperature=0.5):
         self.prompts.append(system + prompt)
+        if "You sort survey questions" in system:
+            return self.kind
         if "What do they teach" in prompt:
             return '[{"point": "Low prices win.", "tests": [1, 2]}, {"point": "Seen once.", "tests": [1]}]'
         if "realistic, distinct person" in prompt:
@@ -50,6 +54,7 @@ def client(tmp_path, monkeypatch):
     crowd = FakeCrowd()
     monkeypatch.setattr(proj, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(web, "runs", {})
+    monkeypatch.setattr(accounts, "ready", [])  # whatever .env says
     monkeypatch.setattr(exp, "make_asker", lambda: crowd)
     monkeypatch.setattr(exp, "make_forecaster", lambda: crowd.forecast)
     client = web.app.test_client()
@@ -465,3 +470,24 @@ def test_a_project_stands_somewhere_that_fits_and_it_can_be_moved(client):
 def test_every_place_is_drawn():
     drawn = (Path(__file__).parent / "static" / "places.js").read_text()
     assert all(f"  {name}: c =>" in drawn for name in library.PLACES)
+
+
+def test_a_test_like_a_known_crowd_learns_from_its_real_answers(client):
+    client.crowd.kind = "groceries"
+    now = state(client, new_test(client, "Oat milk, $4.99", "Oat milk, $6.99"))
+    assert now["alike"] == "groceries" and all(o["done"] and o["in_100"] == 50 for o in now["options"])
+    what, share = library.known_crowds()["groceries"]["results"][0]
+    assert all(f"{what} -> {100 * share:.0f}%" in asked for asked in client.crowd.forecasts)
+    assert sum("You sort survey questions" in p for p in client.crowd.prompts) == 1  # one answer for all versions
+
+
+def test_a_test_unlike_any_known_crowd_is_forecast_without_one(client):
+    now = state(client, new_test(client, "Bike service, ₹349"))
+    assert "alike" not in now
+    assert not any("really said yes to other things" in asked for asked in client.crowd.forecasts)
+
+
+def test_a_known_crowd_is_only_for_the_action_it_was_asked_about(client):
+    client.crowd.kind = "groceries"
+    assert "alike" not in state(client, new_test(client, "Oat milk", action="click"))
+    assert not any("You sort survey questions" in p for p in client.crowd.prompts)

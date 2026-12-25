@@ -1,20 +1,26 @@
 """Pretest web app. Run: .venv/bin/python app.py, then open http://127.0.0.1:5050"""
 
 import threading
+from datetime import date
 
+import requests
+from authlib.integrations.flask_client import OAuthError
 from flask import (
     Flask,
     abort,
+    g,
     jsonify,
     redirect,
     render_template,
     request,
     send_from_directory,
+    session,
     url_for,
 )
 from PIL import Image
 from werkzeug.utils import secure_filename
 
+import accounts
 import capture
 import library
 import llm
@@ -26,7 +32,8 @@ import run_experiment as exp
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 app.jinja_env.globals["TINTS"] = library.TINTS
-app.jinja_env.globals["PLACES"] = list(library.PLACES)
+accounts.set_up(app)
+app.jinja_env.globals["PLACES"] = library.PLACES
 app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
 app.jinja_env.filters |= report.FILTERS
 runs = {}
@@ -67,10 +74,59 @@ def ages():
         abort(400, "Ages need to be whole numbers.")
 
 
+@app.template_filter("day")
+def day(when):
+    """A moment as people say it: Today, Yesterday, 12 Dec."""
+    on = date.fromtimestamp(when)
+    ago = (date.today() - on).days
+    return {0: "Today", 1: "Yesterday"}.get(ago) or f"{on.day} {on:%b}" + ("" if on.year == date.today().year else f" {on.year}")
+
+
+# ---------- Who is asking ----------
+SIGNED_OUT = {"static", "sign_in", "log_in", "logged_in"}  # everything else needs an account
+
+
+@app.before_request
+def know_who():
+    """g.account is whoever is signed in, or None. Without a sign-in provider the app is open to its one user."""
+    g.account = None
+    if not accounts.ready:
+        return None
+    key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() if request.path.startswith("/api/") else ""
+    g.account = accounts.by_key(key) if key else accounts.account(session.get("account"))
+    if g.account or request.endpoint in SIGNED_OUT:
+        return None
+    if "text/html" in request.headers.get("Accept", "") and not request.path.startswith("/api/"):
+        return redirect(url_for("sign_in", next=request.full_path.rstrip("?") if request.method == "GET" else "/"), 303)
+    return jsonify(error="You’re signed out. Reload the page to sign in again."), 401
+
+
+def me():
+    return g.account["id"] if g.get("account") else None
+
+
+def mine(project):
+    return bool(project) and (not accounts.ready or (me() is not None and project.get("owner") == me()))
+
+
+def my_projects():
+    return [p for p in library.projects() if mine(p)]
+
+
+def a_project(id_):
+    """A project of whoever is asking. Someone else's does not exist as far as they can tell."""
+    project = library.project(id_)
+    return project if mine(project) else abort(404)
+
+
+def new_project_for_me(name, about="", place=None):
+    return library.create_project(name, about, owner=me(), tint=library.next_tint(my_projects()), place=place)
+
+
 def project_dir(slug):
+    """The folder of one of their tests. Every page about a test comes through here."""
     path = proj.PROJECTS_DIR / secure_filename(slug)
-    if "project" not in proj.read_json(path / "brief.json", {}):
-        abort(404)
+    a_project(proj.read_json(path / "brief.json", {}).get("project") or abort(404))
     return path
 
 
@@ -202,6 +258,7 @@ def overview(slug):
     known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows))]
     test = {
         "slug": slug, "name": brief["name"], "action": brief["action"], "options": len(proj.screenshots(path)), "top": None, "next": None,
+        "versions": [{"label": o["label"], "in_100": None} for o in proj.options(path)],
         "running": is_running(slug), "changed": max(p.stat().st_mtime for p in path.iterdir()), "waiting": False, "winner": None, "seed": slug,
     }
     if test["running"]:
@@ -215,7 +272,7 @@ def overview(slug):
     if len(known) > 1 and len(winners) > 1:
         text_ = "Audiences disagree"
     return test | {
-        "text": text_, "top": best["in_100"], "seed": crowd["seed"],
+        "text": text_, "top": best["in_100"], "versions": [{"label": r["label"], "in_100": r["in_100"]} for r in rows], "seed": crowd["seed"],
         "winner": best["label"] if call["kind"] == "clear" else None,
         "next": best["why"]["next"] if best["why"] else None,
         "waiting": all(r["real"] is None for r in rows),
@@ -248,13 +305,13 @@ def everyone(project_id, tests):
 
 
 def one_project(id_):
-    project = library.project(id_) or abort(404)
+    project = a_project(id_)
     tests = overviews(id_)
     return project | {"place": library.place(project), "tests": tests, "groups": everyone(id_, tests), "changed": max([t["changed"] for t in tests] or [project["made"]])}
 
 
 def all_projects():
-    return sorted((one_project(p["id"]) for p in library.projects()), key=lambda p: -p["changed"])
+    return sorted((one_project(p["id"]) for p in my_projects()), key=lambda p: -p["changed"])
 
 
 @app.context_processor
@@ -263,7 +320,7 @@ def sidebar():
     names = [[p["name"], url_for("show_project", id_=p["id"]), "Project"] for p in projects]
     names += [[t["name"], f"/p/{t['slug']}", p["name"]] for p in projects for t in p["tests"]]
     names += [[g["name"], f"/a/{g['id']}", "Audience"] for p in projects for g in p["groups"]]
-    return {"projects": projects, "names": names}
+    return {"projects": projects, "names": names, "account": g.get("account"), "sign_in_on": bool(accounts.ready), "next_tint": library.next_tint(projects)}
 
 
 @app.errorhandler(400)
@@ -276,10 +333,63 @@ def too_big(_):
     return jsonify(error="That picture is too big. Keep it under 40 MB."), 413
 
 
+# ---------- Signing in ----------
+def inside(address):
+    """Only ever send people on to a page of this app."""
+    return address if address and address.startswith("/") and not address.startswith("//") and "\\" not in address else "/"
+
+
+@app.get("/sign-in")
+def sign_in():
+    if g.account:
+        return redirect(inside(request.args.get("next")))
+    return render_template(
+        "sign_in.html", providers=[(name, accounts.NAMES[name]) for name in accounts.ready], problem="problem" in request.args,
+        to_set_up=[(name, accounts.NAMES[name], *where) for name, where in accounts.WHERE.items()], back=f"http://127.0.0.1:{request.host.partition(':')[2] or 5050}",
+        next=inside(request.args.get("next")),
+    )
+
+
+@app.get("/sign-in/<provider>")
+def log_in(provider):
+    if provider not in accounts.ready:
+        abort(404)
+    if request.host.startswith("localhost"):  # the providers only know the address with numbers
+        return redirect(request.url.replace("localhost", "127.0.0.1", 1))
+    session["next"] = inside(request.args.get("next"))
+    return accounts.oauth.create_client(provider).authorize_redirect(url_for("logged_in", provider=provider, _external=True))
+
+
+@app.get("/sign-in/<provider>/done")
+def logged_in(provider):
+    """Google or GitHub sends people back here. Authlib checks that this browser is the one that left."""
+    if provider not in accounts.ready:
+        abort(404)
+    try:
+        person = accounts.who(provider, accounts.oauth.create_client(provider).authorize_access_token())
+    except (OAuthError, requests.RequestException, KeyError, ValueError):
+        app.logger.exception("sign-in did not work")
+        return redirect(url_for("sign_in", problem=1))
+    account, on_to = accounts.welcome(person), session.get("next")
+    if accounts.is_first(account):
+        library.adopt_unowned(account["id"])
+    session.clear()
+    session.permanent = True
+    session["account"] = account["id"]
+    return redirect(inside(on_to))
+
+
+@app.post("/sign-out")
+def sign_out():
+    session.clear()
+    return redirect(url_for("sign_in"), 303)
+
+
 # ---------- Projects ----------
 @app.get("/")
 def home():
-    return render_template("home.html", examples=EXAMPLES)
+    tests = sorted((t | {"project": p} for p in all_projects() for t in p["tests"]), key=lambda t: -t["changed"])
+    return render_template("home.html", examples=EXAMPLES, tests=tests[:8])
 
 
 @app.post("/projects")
@@ -287,14 +397,14 @@ def new_project():
     name = text("name", 80)
     if not name:
         abort(400, "Give the project a name.")
-    return redirect(url_for("show_project", id_=library.create_project(name, text("about", 200))["id"]), 303)
+    return redirect(url_for("show_project", id_=new_project_for_me(name, text("about", 200), request.form.get("place"))["id"]), 303)
 
 
 @app.post("/examples/<key>")
 def open_example(key):
     """A new project with everything filled in, ready to run."""
     example = EXAMPLES.get(key) or abort(404)
-    project = library.create_project(example["project"], example["about"])
+    project = new_project_for_me(example["project"], example["about"])
     audience = library.create_audience(project["id"], example["crowd"], example["audience"], 18, 65)
     path = create_test(project["id"], name=example["name"], action=example["action"], audiences=[audience["id"]])
     for words in example["words"]:
@@ -309,7 +419,7 @@ def show_project(id_):
 
 @app.post("/project/<id_>")
 def edit_project(id_):
-    library.project(id_) or abort(404)
+    a_project(id_)
     name = text("name", 80)
     if not name:
         abort(400, "Give the project a name.")
@@ -322,7 +432,7 @@ def edit_project(id_):
 
 @app.post("/project/<id_>/delete")
 def delete_project(id_):
-    library.project(id_) or abort(404)
+    a_project(id_)
     if any(is_running(s) for s in library.tests(id_)):
         abort(400, "A test in this project is still running. Stop it first.")
     library.trash_project(id_)
@@ -331,7 +441,9 @@ def delete_project(id_):
 
 # ---------- Audiences ----------
 def an_audience(id_):
-    return library.audience(id_) or abort(404)
+    audience = library.audience(id_) or abort(404)
+    a_project(audience["project"])
+    return audience
 
 
 def audience_fields():
@@ -345,7 +457,7 @@ def audience_fields():
 
 @app.post("/project/<id_>/audiences")
 def new_audience(id_):
-    library.project(id_) or abort(404)
+    a_project(id_)
     return jsonify(library.create_audience(id_, **audience_fields()))
 
 
@@ -391,8 +503,8 @@ def create_test(project_id, name=UNTITLED, action="buy", situation="", audiences
 def new_test():
     """An empty test in a project, asking whoever the project asked last."""
     known = all_projects()
-    id_ = request.form.get("project") or (known[0]["id"] if known else library.create_project("My first project")["id"])
-    library.project(id_) or abort(404)
+    id_ = request.form.get("project") or (known[0]["id"] if known else new_project_for_me("My first project")["id"])
+    a_project(id_)
     blank = next((s for s in library.tests(id_) if is_blank(s)), None)
     if blank:
         return redirect(f"/p/{blank}", 303)
@@ -411,7 +523,7 @@ def like_last(project_id):
 @app.post("/project/<id_>/show")
 def show_them(id_):
     """A new test straight from the dashboard: pictures, and one version per line of text."""
-    library.project(id_) or abort(404)
+    a_project(id_)
     lines = [line.strip()[:600] for line in request.form.get("words", "").splitlines() if line.strip()]
     pictures = request.files.getlist("file")
     if not lines and not pictures:
@@ -598,7 +710,7 @@ def delete_test(slug):
 
 @app.get("/record")
 def record():
-    return render_template("record.html", record=report.track_record())
+    return render_template("record.html", record=report.track_record([slug for p in my_projects() for slug in library.tests(p["id"])]))
 
 
 @app.get("/p/<slug>/img/<name>")
@@ -634,7 +746,7 @@ def api_run():
         abort(400, "Send JSON.")
     asked = request.json
     found = [library.audience(str(id_)) for id_ in asked.get("audiences") or [asked.get("audience")]]
-    if not found or not all(found) or len({a["project"] for a in found}) != 1:
+    if not found or not all(found) or len({a["project"] for a in found}) != 1 or not mine(library.project(found[0]["project"])):
         abort(400, "Send the id of an audience, or of several from one project.")
     options = asked.get("options")
     if not isinstance(options, list) or not all(isinstance(o, str) and o.strip() for o in options) or not 1 <= len(options) <= proj.MAX_OPTIONS:
