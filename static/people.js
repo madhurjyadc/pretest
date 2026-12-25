@@ -17,7 +17,7 @@ const SHORT = "FlatTop Pomp ShavedRight ShavedSides ShavedWavy Short ShortCurly 
 const ANY = ["Afro", "HatHip", "Hijab", "Turban", "FlatTopLong", "BaldTop", "GrayMedium", "GrayShort"];
 const UNITS = 2900, MID = 480, TOP = -60;   // one person is 2900 units tall in the drawings
 
-const parts = await (await fetch("/static/people.json")).json();
+const parts = await (await fetch(new URL("people.json", import.meta.url))).json();
 export const still = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "still";
 
 export function dice(seed) {

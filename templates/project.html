@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "bits.html" import room, new_audience %}
 {% block title %}{{ project.name }} · Pretest Labs{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/project.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static }}/project.css">{% endblock %}
 {% block main %}<div class="page">
 <header class="bar-top"><div class="who"><h1>{{ project.name }}</h1>{% if project.about %}<p class="soft">{{ project.about }}</p>{% endif %}</div><div>{% if project.groups %}<button class="btn" type="button" data-open="new-audience">Add audience</button>{% endif %}<button class="btn" type="button" data-open="team">Team{% if team|length > 1 %} <span class="soft">{{ team|length }}</span>{% endif %}</button><a class="btn" href="/project/{{ project.id }}/settings">Settings</a></div></header>
 {% if project.groups %}<section class="hero"><div class="scene" data-place="{{ project.place }}"></div>{% call room(project.groups) %}<form id="show" class="show" data-mode="versions" data-start="{{ prefs.start }}"><nav class="modes" aria-label="What to find out"><button type="button" data-mode="versions" aria-pressed="true">Compare<i> versions</i></button><button type="button" data-mode="headline" aria-pressed="false"><i>Test </i>headlines</button><button type="button" data-mode="question" aria-pressed="false">Ask<i> a question</i></button><button type="button" data-mode="price" aria-pressed="false"><i>Find a </i>price</button></nav>
@@ -27,4 +27,4 @@
   -H "Content-Type: application/json" \
 {% if account %}  -H "Authorization: Bearer {{ account.key }}" \
 {% endif %}  -d '{"audience": "{{ project.groups[0].id }}", "action": "click", "options": ["First version", "Second version"]}'</pre><form><button class="btn" type="button" data-close>Close</button><button class="btn main" type="button" id="copy-code">Copy</button></form></dialog>{% endif %}
-<script type="module" src="/static/room.js"></script><script type="module" src="/static/project.js"></script>{% endblock %}
+<script type="module" src="{{ static }}/room.js"></script><script type="module" src="{{ static }}/project.js"></script>{% endblock %}

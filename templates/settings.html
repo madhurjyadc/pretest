@@ -43,4 +43,4 @@ jobs:
 <div class="set"><div><b>Spreadsheet of every result</b><span class="soft">Opens in Excel, Numbers and Google Sheets.</span></div><a class="btn" href="/project/{{ project.id }}/results.csv">Download</a></div></section>
 {% if not team or me == project.owner %}<section><h2>Delete</h2><div class="set"><div><b>Delete this project</b><span class="soft">{{ project.tests|length }} test{{ "" if project.tests|length == 1 else "s" }} and {{ project.groups|length }} audience{{ "" if project.groups|length == 1 else "s" }} go with it. {{ kept }}</span></div><button class="btn" type="button" data-open="gone">Delete project</button></div></section>
 <dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete {{ project.name }}?</h2><p>Everything in it goes too. {{ kept }}</p><form method="post" action="/project/{{ project.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>{% endif %}</div>
-<script type="module" src="/static/settings.js"></script>{% endblock %}
+<script type="module" src="{{ static }}/settings.js"></script>{% endblock %}

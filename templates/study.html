@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "bits.html" import room %}
 {% block title %}{{ study.name }} · Pretest Labs{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/project.css"><link rel="stylesheet" href="/static/study.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static }}/project.css"><link rel="stylesheet" href="{{ static }}/study.css">{% endblock %}
 {% block main %}<div class="page study">
 <header class="bar-top"><a class="crumb" href="/project/{{ project.id }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>{{ project.name }}</a><div id="does"></div></header>
 <div class="answer" aria-live="polite"><p class="soft" id="asked"></p><h1 id="big"></h1><p class="soft" id="small"></p><div class="progress" id="progress" hidden><i></i></div></div>
@@ -15,4 +15,4 @@
 <div class="end"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Ask again</button></div></form></dialog>
 <dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete this?</h2><p>{{ kept }}</p><form method="post" action="/s/{{ study.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>
 <script type="application/json" id="state">{{ study|tojson }}</script><script type="application/json" id="others">{{ others|tojson }}</script>
-<script type="module" src="/static/room.js"></script><script type="module" src="/static/study.js"></script>{% endblock %}
+<script type="module" src="{{ static }}/room.js"></script><script type="module" src="{{ static }}/study.js"></script>{% endblock %}

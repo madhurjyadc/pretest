@@ -22,8 +22,10 @@ export async function post(path, fields = {}) {
   let answer;
   try { const r = await fetch(path, { method: "POST", body }); answer = await r.json().catch(() => ({ error: "Something went wrong. Please try again." })); }
   catch { answer = { error: "Pretest isn’t running. Start it again, then retry." }; }
-  if (answer.error) toast(answer.error); return answer;
+  if (answer.error) toast(answer.error); else forget(); return answer;
 }
+// Pages the browser fetched while you pointed at a link (#ahead in base.html). Once something changed they are out of date, so it lets go of them.
+function forget() { const old = $("#ahead"); if (!old) return; const now = document.createElement("script"); now.type = old.type; now.id = old.id; now.nonce = old.nonce; now.textContent = old.textContent; old.remove(); setTimeout(() => document.head.append(now), 60); }
 // ---------- "It's done", wherever you are by then ----------
 const awaited = list => { try { if (list) localStorage.setItem("awaited", JSON.stringify(list)); return JSON.parse(localStorage.getItem("awaited") ?? "[]"); } catch { return []; } };
 /** Call with the address of a test that is running. Any page of Pretest then says when it is done. */
@@ -33,7 +35,7 @@ async function check() {
   let now; try { const r = await fetch("/running"); if (!r.ok) return awaited([]); now = await r.json(); } catch { watching = setTimeout(check, 15000); return; }
   for (const url of awaited()) {
     const run = now.find(r => r.url === url); if (run?.state === "running") continue;
-    awaited(awaited().filter(u => u !== url)); if (!run || run.state === "idle") continue;
+    awaited(awaited().filter(u => u !== url)); forget(); if (!run || run.state === "idle") continue;
     const words = run.state === "done" ? `“${run.name}” is done` : `“${run.name}” stopped halfway`, open = () => { location.href = url; };
     if (location.pathname !== url) toast(words, "Open", open);
     if (document.hidden && document.documentElement.dataset.alerts === "on" && window.Notification?.permission === "granted") { const n = new Notification(words, { body: "Click to see the result." }); n.onclick = () => { focus(); open(); }; }
@@ -81,4 +83,4 @@ naming.addEventListener("focusin", async () => {
 }, { once: true });
 // A small face for each project, the first person of its first audience.
 const faces = document.querySelectorAll("[data-face]");
-if (faces.length) import("./people.js").then(({ drawing, look }) => faces.forEach(el => { const { seed, ...about } = JSON.parse(el.dataset.face); el.innerHTML = drawing(look(seed, about), "calm", "130 -110 760 760", "#141414"); }));
+if (faces.length) import("./people.js").then(({ drawing, look }) => faces.forEach(el => { const { seed, mood = "calm", ...about } = JSON.parse(el.dataset.face); el.innerHTML = drawing(look(seed, about.text === undefined ? undefined : about), mood, "130 -110 760 760", "#141414"); }));

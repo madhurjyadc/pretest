@@ -15,4 +15,4 @@
 <dialog id="edit-who" class="ask form" aria-labelledby="ew-h"><h2 id="ew-h">Edit audience</h2><form id="who">{{ audience_form(audience) }}<p class="soft">Finished tests keep the audience they were run with.</p><div class="end"><button class="btn" type="button" data-open="gone" style="margin-right:auto">Delete</button><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Save</button></div></form></dialog>
 <dialog id="person" aria-labelledby="person-h"></dialog>
 <dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete this audience?</h2><p>Finished tests keep their answers. {{ kept }}</p><form method="post" action="/a/{{ audience.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>
-<script type="application/json" id="audience-data">{{ audience|tojson }}</script><script type="module" src="/static/audience.js"></script>{% endblock %}
+<script type="application/json" id="audience-data">{{ audience|tojson }}</script><script type="module" src="{{ static }}/audience.js"></script>{% endblock %}

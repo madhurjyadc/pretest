@@ -28,14 +28,7 @@ const voiceOf = (o, id) => o?.voices.find(v => v.person === id), lineFor = stanc
 const title = o => o.words == null ? o.label : `“${cut(o.words, 70)}”`, tidy = s => s.trim().replace(/\.$/, "");
 const put = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 
-async function send(path, fields = {}) {
-  const body = new FormData(); for (const [k, v] of Object.entries(fields)) body.append(k, v);
-  let answer;
-  try { const r = await fetch(url + path, { method: "POST", body }); answer = await r.json().catch(() => ({ error: "Something went wrong. Please try again." })); }
-  catch { answer = { error: "Pretest isn’t running. Start it again, then retry." }; }
-  if (answer.error) toast(answer.error); else take(answer);
-  return answer;
-}
+async function send(path, fields = {}) { const answer = await post(url + path, fields); if (!answer.error) take(answer); return answer; }
 
 // ---------- A hundred people. After a run, ten of them are the ones who were interviewed. ----------
 const crowd = new Crowd($("#crowd")), luck = dice(S.slug);

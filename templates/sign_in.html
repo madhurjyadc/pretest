@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ "Sign in" if providers else "Set up sign-in" }} · Pretest Labs{% endblock %}
 {% block attrs %}data-tint="sky" class="out"{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/sign-in.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static }}/sign-in.css">{% endblock %}
 {% set marks = {
   "google": '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.15-3.090-.38-4.550H24v9.020h12.940c-.58 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590c-.48-1.450-.76-2.990-.76-4.590s.27-3.140.76-4.590l-7.980-6.190C.92 16.460 0 20.120 0 24c0 3.880.92 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>',
   "github": '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.55-.17.55-.38 0-.19-.01-.82-.01-1.490-2.010.37-2.530-.49-2.690-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.080.58 1.230.82.72 1.210 1.870.87 2.330.66.07-.52.28-.87.51-1.070-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.590.82-2.150-.08-.2-.36-1.020.08-2.120 0 0 .67-.21 2.200.82.64-.18 1.320-.27 2-.27s1.360.09 2 .27c1.530-1.040 2.200-.82 2.200-.82.44 1.100.16 1.920.08 2.120.51.56.82 1.270.82 2.150 0 3.070-1.870 3.750-3.650 3.950.29.25.54.73.54 1.480 0 1.070-.01 1.930-.01 2.200 0 .21.15.46.55.38A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8z"/></svg>',
@@ -17,5 +17,5 @@
   <div class="ways">{% for id, name, where, link, field in to_set_up %}<div><h2>{{ marks[id]|safe }}{{ name }}</h2><ol><li><a href="{{ link }}" target="_blank" rel="noreferrer">{{ where }}</a></li>{% if id == "github" %}<li>Homepage URL<button class="copy" type="button" title="Copy">{{ back }}</button></li>{% else %}<li>If it asks who can sign in, choose <b>External</b></li>{% endif %}<li>{{ field }}<button class="copy" type="button" title="Copy">{{ back }}/sign-in/{{ id }}/done</button></li><li>Put the ID and secret it gives you in the file <b>.env</b><button class="copy" type="button" title="Copy">{{ id|upper }}_CLIENT_ID=
 {{ id|upper }}_CLIENT_SECRET=</button></li></ol></div>{% endfor %}</div>
   <p class="soft">Then start Pretest again. Everything you’ve made so far goes to the first person who signs in.</p><a class="btn" href="/">Back to projects</a></section>{% endif %}<div class="view" data-place="metro"><canvas aria-hidden="true"></canvas></div></main>
-<script type="module" src="/static/places.js"></script><script type="module" src="/static/sign-in.js"></script>
+<script type="module" src="{{ static }}/places.js"></script><script type="module" src="{{ static }}/sign-in.js"></script>
 {% endblock %}

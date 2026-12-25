@@ -19,12 +19,13 @@ function words() {
     const range = c.low === c.high ? "" : ` Anything from ${money(c.low)} to ${money(c.high)} earns nearly as much.`, edge = c.edge === "high" ? " That is the highest price you asked about, so try higher ones too." : c.edge === "low" ? " That is the lowest price you asked about, so try lower ones too." : "";
     return [S.headline, `At that price ${c.share} in 100 would ${act()}.${range}${edge} ${who}${waiting}`];
   }
-  if (isHeads() && !many()) return [S.headline, `${c.clear ? `It should win about ${c.chance} times in 100, with about ${c.more}% more clicks than the next one.` : `The best one would win only about ${c.chance} times in 100. Try bolder differences between them.`} ${who}`];
-  if (isHeads()) return [S.headline, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}” wins ${x.chance} times in 100`).join(". ")}.${waiting}`];
+  const short = /too close to call$/.test(S.headline) ? "Too close to call" : S.headline, best = `“${tidy(S.choices[c.top])}”`;
+  if (isHeads() && !many()) return [short, `${c.clear ? `It should win about ${c.chance} times in 100, with about ${c.more}% more clicks than the next one.` : `${best} would win only about ${c.chance} times in 100. Try bolder differences between them.`} ${who}`];
+  if (isHeads()) return [short, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}” wins ${x.chance} times in 100`).join(". ")}.${waiting}`];
   const n = c.in_100[c.top], next = c.in_100[c.second];
   if (S.scale) return [S.headline, `${c.high} in 100 give one of the two highest marks. ${who}${waiting}`];
-  if (many()) return [S.headline, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}”, ${x.in_100[x.top]} in 100`).join(". ")}.${waiting}`];
-  return [S.headline, `${n} in 100 pick it, against ${next} for “${tidy(S.choices[c.second])}”. ${c.clear ? `It should come first about ${c.chance} times in 100.` : "Ask real people before you decide."} ${who}${waiting}`];
+  if (many()) return [short, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}”, ${x.in_100[x.top]} in 100`).join(". ")}.${waiting}`];
+  return [short, `${n} in 100 pick ${c.clear ? "it" : best}, against ${next} for “${tidy(S.choices[c.second])}”. ${c.clear ? `It should come first about ${c.chance} times in 100.` : "Ask real people before you decide."} ${who}${waiting}`];
 }
 
 function answers() {
@@ -36,15 +37,27 @@ function answers() {
 function priceTable() {
   return S.crowds.map(c => `<section class="part"><h2>${many() ? esc(c.crowd.name) : "Every price you asked about"}</h2><table class="prices"><thead><tr><th>Price</th><th>Would ${act()}, in 100</th><th>${S.cost ? "Profit" : "Brings in"} from 100 people</th></tr></thead><tbody>${S.prices.map((p, i) => `<tr${p >= c.low && p <= c.high ? ' class="near"' : ""}><td>${money(p)}</td><td>${c.in_100[i]}</td><td>${money(Math.round(c.earn[i]))}</td></tr>`).join("")}</tbody></table></section>`).join("");
 }
+const round = n => { const p = 10 ** Math.floor(Math.log10(n)), k = n / p; return (k <= 1 ? 1 : k <= 2 ? 2 : k <= 5 ? 5 : 10) * p; };   // 1, 2, 5, 10, 20, 50 ... read easily
 function chart() {
-  const el = $("#chart"); if (!el) return; const w = el.clientWidth, h = 280, pad = { l: 8, r: many() ? 130 : 12, t: 34, b: 26 }, all = S.crowds.flatMap(c => c.line.map(p => p[2])), top = Math.max(...all, 1), low = Math.min(...all, 0), [a, b] = [S.prices[0], S.prices.at(-1)];
-  const x = p => pad.l + (w - pad.l - pad.r) * (p - a) / (b - a), y = e => pad.t + (h - pad.t - pad.b) * (1 - (e - low) / (top - low)), c = S.crowds[0], at = x(c.price), side = at < 120 ? "start" : at > w - 120 ? "end" : "middle";
+  const el = $("#chart"); if (!el) return; const w = el.clientWidth, h = 300, pad = { l: 52, r: many() ? 130 : 16, t: 34, b: 30 }, all = S.crowds.flatMap(c => c.line.map(p => p[2])), most = Math.max(...all, 1), step = round((most - Math.min(...all, 0)) / 4), top = Math.ceil(most / step) * step, low = Math.floor(Math.min(...all, 0) / step) * step, [a, b] = [S.prices[0], S.prices.at(-1)];
+  const x = p => pad.l + (w - pad.l - pad.r) * (p - a) / (b - a), y = e => pad.t + (h - pad.t - pad.b) * (1 - (e - low) / (top - low)), c = S.crowds[0], at = x(c.price), side = at < 180 ? "start" : at > w - 120 ? "end" : "middle";
   const names = S.crowds.map(k => ({ name: k.crowd.name.slice(0, 16), at: y(k.line.at(-1)[2]) + 4 })).sort((p, q) => p.at - q.at); names.forEach((n, i) => { if (i) n.at = Math.max(n.at, names[i - 1].at + 17); });
-  const ticks = S.prices.filter((_, i) => w > 560 || i % 2 === 0);
-  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(`What each price brings in from 100 people. The best is about ${money(c.price)}.`)}">${many() ? "" : `<rect class="good" x="${x(c.low)}" y="${pad.t - 6}" width="${Math.max(2, x(c.high) - x(c.low))}" height="${h - pad.t - pad.b + 6}" rx="6"/>`}<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${h - pad.b}" y2="${h - pad.b}"/>
-    ${S.crowds.map((k, i) => `<path class="${i ? "other" : ""}" d="M${k.line.map(p => `${x(p[0]).toFixed(1)} ${y(p[2]).toFixed(1)}`).join("L")}"/>`).join("")}${many() ? names.map(n => `<text x="${w - pad.r + 14}" y="${n.at}">${esc(n.name)}</text>`).join("") : ""}
-    ${S.crowds.map(k => `<circle cx="${x(k.price)}" cy="${y(k.earns)}" r="6"/>`).join("")}${many() ? "" : `<text class="say" x="${at}" y="${y(c.earns) - 14}" text-anchor="${side}">${money(c.price)} brings in the most</text>`}
-    ${ticks.map((p, i) => `<text x="${x(p)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === ticks.length - 1 && w - x(p) < 30 ? "end" : "middle"}">${money(p)}</text>`).join("")}</svg>`;
+  const ticks = S.prices.filter((_, i) => w > 560 || i % 2 === 0), lines = Array.from({ length: Math.round((top - low) / step) + 1 }, (_, i) => low + i * step), way = k => k.line.map(p => `${x(p[0]).toFixed(1)} ${y(p[2]).toFixed(1)}`).join("L");
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(`What each price brings in from 100 people. The best is about ${money(c.price)}.`)}">${many() ? "" : `<rect class="good" x="${x(c.low)}" y="${pad.t - 6}" width="${Math.max(2, x(c.high) - x(c.low))}" height="${h - pad.t - pad.b + 6}" rx="6"/>`}
+    ${lines.map(n => `<line class="grid${n ? "" : " zero"}" x1="${pad.l}" x2="${w - pad.r}" y1="${y(n)}" y2="${y(n)}"/><text x="${pad.l - 10}" y="${y(n) + 4}" text-anchor="end">${money(n)}</text>`).join("")}
+    ${S.crowds.map((k, i) => `<path class="${i ? "other" : ""}" d="M${way(k)}"/>`).join("")}${many() ? names.map(n => `<text x="${w - pad.r + 14}" y="${n.at}">${esc(n.name)}</text>`).join("") : ""}
+    <line class="here" y1="${pad.t - 6}" y2="${h - pad.b}" visibility="hidden"/>${S.crowds.map((k, i) => `<circle class="${i ? "other" : ""}" cx="${x(k.price)}" cy="${y(k.earns)}" r="6"/>`).join("")}${many() ? "" : `<text class="say" x="${at}" y="${y(c.earns) - 14}" text-anchor="${side}">${money(c.price)} brings in the most</text>`}
+    ${ticks.map((p, i) => `<text x="${x(p)}" y="${h - 6}" text-anchor="${i === ticks.length - 1 && w - x(p) < 30 ? "end" : "middle"}">${money(p)}</text>`).join("")}</svg><div class="read" hidden></div>`;
+  // Point anywhere to read that price. The same numbers for the prices you asked about are in the table below.
+  const line = $(".here", el), box = $(".read", el), off = () => { box.hidden = true; line.setAttribute("visibility", "hidden"); };
+  el.onpointermove = e => {
+    const from = el.getBoundingClientRect(), price = a + (b - a) * (e.clientX - from.left - pad.l) / (w - pad.l - pad.r); if (price < a - (b - a) * .02 || price > b + (b - a) * .02) return off();
+    const spots = S.crowds.map(k => k.line.reduce((p, q) => Math.abs(q[0] - price) < Math.abs(p[0] - price) ? q : p)), px = x(spots[0][0]);
+    line.setAttribute("x1", px); line.setAttribute("x2", px); line.setAttribute("visibility", "visible"); box.hidden = false;
+    box.innerHTML = `<b>${money(Math.round(spots[0][0] * 100) / 100)}</b>${spots.map((p, i) => `<span>${many() ? `<i class="${i ? "other" : ""}"></i>${esc(S.crowds[i].crowd.name)}: ` : ""}${money(Math.round(p[2]))}</span>`).join("")}<span class="soft">from 100 people</span>`;
+    box.style.translate = `${Math.max(0, Math.min(w - box.offsetWidth, px + (px > w / 2 ? -box.offsetWidth - 14 : 14)))}px`;
+  };
+  el.onpointerleave = off;
 }
 function people() {
   return S.crowds.map(c => `<section class="part"><h2>What ${many() ? esc(c.crowd.name) : "they"} said</h2><p class="soft">Ten simulated people, split the way the forecast is. They give the reasons, not the number.</p><ul class="quotes">${c.crowd.people.filter(p => c.people[p.id]).sort((p, q) => c.people[p.id].answer - c.people[q.id].answer).map(p => `<li><b>${esc(c.asked[c.people[p.id].answer])}</b><span class="soft">${esc(p.name)}, ${p.age}, ${esc(p.occupation)}</span><p>${esc(c.people[p.id].said)}</p></li>`).join("")}</ul></section>`).join("");

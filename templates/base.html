@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Pretest Labs{% endblock %}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23fff' stroke='%23141414' stroke-width='2'%3E%3Ccircle cx='12' cy='7' r='5'/%3E%3Cpath d='M2 23a10 10 0 0 1 20 0z'/%3E%3C/g%3E%3Cpath d='M12 1a6 6 0 0 0 0 12 11 11 0 0 0-11 11h11z' fill='%23141414'/%3E%3C/svg%3E"><link rel="preload" href="/static/google-sans-flex-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23fff' stroke='%23141414' stroke-width='2'%3E%3Ccircle cx='12' cy='7' r='5'/%3E%3Cpath d='M2 23a10 10 0 0 1 20 0z'/%3E%3C/g%3E%3Cpath d='M12 1a6 6 0 0 0 0 12 11 11 0 0 0-11 11h11z' fill='%23141414'/%3E%3C/svg%3E"><link rel="preload" href="{{ static }}/google-sans-flex-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="{{ static }}/people.json" as="fetch" crossorigin><link rel="modulepreload" href="{{ static }}/people.js"><script type="module" blocking="render" src="{{ static }}/moves.js"></script><link rel="stylesheet" href="{{ static }}/fonts.css"><link rel="stylesheet" href="{{ static }}/app.css">
 {% block head %}{% endblock %}
+{% if projects is defined %}<script type="speculationrules" id="ahead" nonce="{{ nonce() }}">{"prefetch":[{"where":{"and":[{"href_matches":["/","/record","/account","/project/:id","/project/:id/settings","/a/:id","/p/:id","/s/:id"]},{"not":{"selector_matches":"[aria-current],[target]"}}]},"eagerness":"moderate"}]}</script>{% endif %}
 </head>
 <body{% if project %} data-tint="{{ project.tint }}"{% endif %} {% block attrs %}{% endblock %}>
 {% block shell %}
@@ -26,7 +27,7 @@
 <dialog id="new-project" class="ask form" aria-labelledby="np-h"><h2 id="np-h">New project</h2><form method="post" action="/projects"><div class="art" data-tint="{{ next_tint }}" data-place="home"><canvas aria-hidden="true"></canvas></div><label>What are you building?<input name="name" maxlength="80" required autocomplete="off" placeholder="Mechmate"></label><label>In one line <span class="soft">Optional</span><input name="about" maxlength="200" autocomplete="off" placeholder="Bike repair at your door"></label><fieldset class="places" data-tint="{{ next_tint }}"><legend>Where they are</legend>{% for x, hints in PLACES.items() %}<label data-place="{{ x }}" title="{{ x|capitalize }}"><input type="radio" name="place" value="{{ x }}" data-hints="{{ hints }}" aria-label="{{ x|capitalize }}"{% if x == "home" %} checked{% endif %}></label>{% endfor %}</fieldset><div class="end"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Create project</button></div></form></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="application/json" id="names">{{ names|tojson }}</script>
-<script type="module" src="/static/app.js"></script><script type="module" src="/static/places.js"></script>
+<script type="module" src="{{ static }}/app.js"></script>
 {% endblock %}
 </body>
 </html>
