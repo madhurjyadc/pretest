@@ -26,6 +26,7 @@ def plain(text):
 short = proj.one_line
 FILTERS = {"short": short, "plain": plain}
 TEMPLATES = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True)
+TEMPLATES.globals["static"] = "/static"  # the short address always works; files.py adds the fingerprint for pages of the app
 TEMPLATES.filters |= FILTERS
 
 

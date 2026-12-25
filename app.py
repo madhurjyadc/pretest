@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import tempfile
 import threading
@@ -30,6 +31,7 @@ from werkzeug.utils import secure_filename
 import accounts
 import capture
 import connections
+import files
 import hosting
 import library
 import limits
@@ -46,10 +48,11 @@ import sheets
 import spending
 import studies
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder=None)  # files.py hands out static/
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 app.jinja_env.globals["TINTS"] = library.TINTS
 accounts.set_up(app)
+files.set_up(app)
 hosting.set_up(app)
 app.jinja_env.globals["PLACES"] = library.PLACES
 app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
@@ -109,6 +112,15 @@ def day(when):
     on = date.fromtimestamp(when)
     ago = (date.today() - on).days
     return {0: "Today", 1: "Yesterday"}.get(ago) or f"{on.day} {on:%b}" + ("" if on.year == date.today().year else f" {on.year}")
+
+
+@app.template_filter("ago")
+def ago(when):
+    """The same for something recent: Just now, 5 min ago, 3 h ago, then the day."""
+    minutes = (time.time() - when) / 60
+    if minutes < 60:
+        return "Just now" if minutes < 2 else f"{minutes:.0f} min ago"
+    return f"{minutes / 60:.0f} h ago" if minutes < 12 * 60 else day(when)
 
 
 # ---------- Who is asking ----------
@@ -352,9 +364,31 @@ def is_blank(slug):
     return not proj.screenshots(path) and proj.read_json(path / "brief.json", {})["name"] == UNTITLED
 
 
+_seen = {}
+
+
+def remembered(name, state, work):
+    """What work() said last time, as long as state (files with their times, settings) is the same. Read it, do not change it."""
+    known = _seen.get(name)
+    if not known or known[0] != state:
+        if len(_seen) > 5000:
+            _seen.clear()
+        known = _seen[name] = (state, work())
+    return known[1]
+
+
+def _times(folder):
+    return sorted((e.name, e.stat().st_mtime_ns) for e in os.scandir(folder)) if folder.exists() else []
+
+
 def overview(slug):
-    """One test in a few words, for lists."""
+    """One test in a few words, for lists. Worked out again only when something in it changed."""
     path = proj.PROJECTS_DIR / slug
+    around = [_times(library.folder(kind)) for kind in ("audiences", "projects")]
+    return remembered(str(path), (_times(path), _times(path / "samples"), is_running(slug), around), lambda: _overview(slug, path))
+
+
+def _overview(slug, path):
     brief, crowds = proj.read_json(path / "brief.json", {}), library.crowds(path)
     found = [(crowd, report.summarize(path, crowd)) for crowd in crowds]
     known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows, library.sure(brief["project"])))]
@@ -390,7 +424,12 @@ def overviews(project_id):
 
 def study_overview(study):
     """A question or a price search, in the same few words as a test, so every list can show both."""
-    now, running = studies.view(study), is_running(study_key(study["id"]))
+    running = is_running(study_key(study["id"]))
+    return remembered(("study", str(proj.PROJECTS_DIR), study["id"]), (study, running), lambda: _study_overview(study, running))
+
+
+def _study_overview(study, running):
+    now = studies.view(study)
     first = now["crowds"][0] if now["crowds"] else None
     labels = [studies.money(p, study["currency"]) for p in study["prices"]] if study["kind"] == "price" else study["choices"]
     shares = first["in_100"] if first else [None] * len(labels)
@@ -429,7 +468,15 @@ def everyone(project_id, tests):
 
 
 def one_project(id_):
-    project = a_project(id_)
+    """A project with its tests and people. Several parts of one page need it, so it is made once for each page."""
+    made = g.setdefault("made", {})
+    if id_ not in made:
+        made[id_] = _one_project(a_project(id_))
+    return made[id_]
+
+
+def _one_project(project):
+    id_ = project["id"]
     tests = overviews(id_)
     groups = everyone(id_, tests)
     tests = sorted(tests + [study_overview(s) for s in library.studies(id_)], key=lambda t: -t["changed"])

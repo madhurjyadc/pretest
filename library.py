@@ -38,43 +38,43 @@ ASKED = ("audience", "age_min", "age_max", "facts", "people")  # what makes an a
 _changing = threading.Lock()
 
 
-def _folder(kind):
+def folder(kind):
     path = proj.PROJECTS_DIR / ".library" / kind
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def _all(kind):
-    return sorted((proj.read_json(p, {}) for p in _folder(kind).glob("*.json")), key=lambda x: x["made"])
+    return sorted((proj.read_json(p, {}) for p in folder(kind).glob("*.json")), key=lambda x: x["made"])
 
 
 def _get(kind, id_):
-    path = _folder(kind) / f"{proj.slugify(id_)}.json"
+    path = folder(kind) / f"{proj.slugify(id_)}.json"
     return proj.read_json(path, None)
 
 
 def _create(kind, name, /, **fields):
     base = id_ = proj.slugify(name)[:40].strip("-")
     number = 1
-    while (_folder(kind) / f"{id_}.json").exists():
+    while (folder(kind) / f"{id_}.json").exists():
         number += 1
         id_ = f"{base}-{number}"
     item = {"id": id_, "name": name, "made": time.time()} | fields
-    proj.write_json(_folder(kind) / f"{id_}.json", item)
+    proj.write_json(folder(kind) / f"{id_}.json", item)
     return item
 
 
 def _save(kind, id_, changes):
     with _changing:  # two people, or a run and a person, can save the same thing at once
         item = _get(kind, id_) | changes
-        proj.write_json(_folder(kind) / f"{id_}.json", item)
+        proj.write_json(folder(kind) / f"{id_}.json", item)
     return item
 
 
 def _trash(kind, id_):
     bin_ = proj.PROJECTS_DIR / ".trash"
     bin_.mkdir(exist_ok=True)
-    (_folder(kind) / f"{id_}.json").rename(bin_ / f"{kind}-{id_}-{int(time.time())}.json")
+    (folder(kind) / f"{id_}.json").rename(bin_ / f"{kind}-{id_}-{int(time.time())}.json")
 
 
 def projects():
@@ -129,7 +129,7 @@ def sure(id_):
 def erase(owner):
     """Everything of an account that is leaving, for good, also what is in the trash. Shared projects of others stay."""
     bin_, theirs = proj.PROJECTS_DIR / ".trash", set()
-    here = [(p, proj.read_json(p, {})) for p in _folder("projects").glob("*.json")]
+    here = [(p, proj.read_json(p, {})) for p in folder("projects").glob("*.json")]
     gone = [(p, proj.read_json(p, {})) for p in bin_.glob("projects-*.json")]
     for path, item in here + gone:
         if item.get("owner") == owner:
@@ -137,7 +137,7 @@ def erase(owner):
             path.unlink()
         elif owner in item.get("members", []):
             proj.write_json(path, item | {"members": [m for m in item["members"] if m != owner]})
-    for path in [p for kind in ("audiences", "studies", "links") for p in _folder(kind).glob("*.json")] + [*bin_.glob("audiences-*.json"), *bin_.glob("studies-*.json")]:
+    for path in [p for kind in ("audiences", "studies", "links") for p in folder(kind).glob("*.json")] + [*bin_.glob("audiences-*.json"), *bin_.glob("studies-*.json")]:
         if proj.read_json(path, {}).get("project") in theirs:
             path.unlink()
     for brief in [*proj.PROJECTS_DIR.glob("*/brief.json"), *bin_.glob("*/brief.json")]:

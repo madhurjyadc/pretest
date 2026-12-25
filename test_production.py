@@ -1,7 +1,9 @@
 """Spreadsheets, messages to other tools, settings, money, leaving, and being on the internet."""
 
+import gzip
 import io
 import json
+import re
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -292,3 +294,42 @@ def test_old_trash_goes_and_new_trash_stays(provider, tmp_path):  # noqa: F811
     (bin_ / f"chai-{int(time.time())}").mkdir()
     library.empty_trash()
     assert [p.name.split("-")[0] for p in bin_.iterdir()] == ["chai"]
+
+
+def test_files_are_small_and_kept_until_one_changes(ada):
+    page = ada.get("/").get_data(as_text=True)
+    where = re.search(r"/static/v-\w+", page)[0]
+    packed = ada.get(f"{where}/people.json", headers={"Accept-Encoding": "gzip"})
+    assert "immutable" in packed.headers["Cache-Control"] and len(packed.data) < 200_000
+    assert json.loads(gzip.decompress(packed.data)) == json.loads(ada.get(f"{where}/people.json").data)
+    old = ada.get("/static/v-0000000000/app.css")
+    assert old.status_code == 200 and old.headers["Cache-Control"] == "no-cache"
+    assert ada.get(f"{where}/../app.py").status_code == 404 and ada.get(f"{where}/nothing.js").status_code == 404
+
+
+def test_a_page_packed_for_the_browser_says_the_same(ada, finished):
+    plain = ada.get("/record").get_data(as_text=True)
+    packed = ada.get("/record", headers={"Accept-Encoding": "gzip"})
+    without_nonce = [re.sub(r'nonce="[^"]+"', "", t) for t in (plain, gzip.decompress(packed.data).decode())]
+    assert packed.headers["Content-Encoding"] == "gzip" and without_nonce[0] == without_nonce[1]
+
+
+def test_lists_notice_every_change(ada, finished):
+    """Pages remember tests that did not change. A new name and a real result both have to show at once."""
+    _, url = finished
+    assert "Fresh name" not in ada.get("/").get_data(as_text=True)
+    post(ada, f"{url}/brief", name="Fresh name")
+    assert "Fresh name" in ada.get("/").get_data(as_text=True)
+    asked = "Add what really happened"
+    name = state(ada, url)["options"][0]["name"]
+    before = ada.get("/record").get_data(as_text=True)
+    post(ada, f"{url}/options/{name}/real", yes="42", saw="100")
+    assert asked not in ada.get(f"/project/{finished[0]}").get_data(as_text=True)
+    assert ada.get("/record").get_data(as_text=True) != before
+
+
+def test_every_file_a_page_asks_for_is_there(ada, finished):
+    project, url = finished
+    for page in ("/", f"/project/{project}", f"/project/{project}/settings", url, f"{url}/report", "/record", "/account"):
+        asked = re.findall(r"""["'](/[^"' ]*\.(?:js|css|json|woff2))["']""", ada.get(page).get_data(as_text=True))
+        assert asked and all(ada.get(a).status_code == 200 for a in asked), page
