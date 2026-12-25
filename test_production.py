@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -282,3 +283,12 @@ def test_health_answers_without_signing_in(provider):  # noqa: F811
 def test_running_lists_only_your_own(provider, ada, finished):  # noqa: F811
     assert [r["state"] for r in ada.get("/running").json] == ["done"]
     assert browser(provider, BOB).get("/running").json == []
+
+
+def test_old_trash_goes_and_new_trash_stays(provider, tmp_path):  # noqa: F811
+    bin_ = tmp_path / ".trash"
+    (bin_ / "tea-1000").mkdir(parents=True)
+    (bin_ / "projects-tea-1000.json").write_text("{}")
+    (bin_ / f"chai-{int(time.time())}").mkdir()
+    library.empty_trash()
+    assert [p.name.split("-")[0] for p in bin_.iterdir()] == ["chai"]

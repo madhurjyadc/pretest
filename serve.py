@@ -15,5 +15,10 @@ if __name__ == "__main__":
         raise SystemExit("PRETEST_URL is set, but sign-in is not. Anyone could open Pretest. Add the Google or GitHub keys first.")
     web.library.adopt_strays()
     web.pick_up()
+    if hosting.address():
+        web.library.empty_trash()
     host = os.environ.get("HOST", "0.0.0.0" if hosting.address() else "127.0.0.1")
-    serve(web.app, host=host, port=int(os.environ.get("PORT", "5050")), threads=16, max_request_body_size=41 * 1024 * 1024)
+    serve(
+        web.app, host=host, port=int(os.environ.get("PORT", "5050")), threads=16, max_request_body_size=41 * 1024 * 1024,
+        clear_untrusted_proxy_headers=not hosting.address(),  # online, hosting.py reads who and what the proxy says
+    )

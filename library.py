@@ -145,6 +145,14 @@ def erase(owner):
             shutil.rmtree(brief.parent)
 
 
+def empty_trash(days=30):
+    """Online, what someone deleted does not stay for ever. Every name in the trash ends with the moment it got there."""
+    for path in (proj.PROJECTS_DIR / ".trash").glob("*"):
+        when = path.stem.rsplit("-", 1)[-1]
+        if when.isdigit() and time.time() - int(when) > days * 86400:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+
 def trash_project(id_):
     """The project with its audiences and tests. All of it stays on disk in projects/.trash."""
     for slug in tests(id_):
