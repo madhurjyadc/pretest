@@ -5,6 +5,7 @@ from odds import (
     TAUGHT,
     chances,
     click_chances,
+    felt,
     launches,
     likely,
     sharpen,
@@ -85,6 +86,23 @@ def test_nobody_saying_yes_yet_is_fine():
 def test_a_forecast_that_saw_real_answers_is_sharpened_less():
     assert 0.8 < sharpen(0.8, TAUGHT) < sharpen(0.8)
     assert sharpen(0.5, TAUGHT) == pytest.approx(0.5)
+
+
+def feelings(need=5, pain=5, guilt=3, yes=40, normal=1.0, fair=1.0, buyers=50, doubt=2):
+    return [5, need, pain, doubt, guilt, 5, yes, normal, fair, buyers]
+
+
+def test_feelings_push_the_share_the_way_they_should():
+    usual = felt(0.4, feelings())
+    assert 0.2 < usual < 0.7
+    assert felt(0.4, feelings(need=9)) > usual > felt(0.4, feelings(pain=9))
+    assert usual > felt(0.4, feelings(guilt=9)) and usual > felt(0.4, feelings(normal=0.5, fair=0.5))
+    assert felt(0.4, feelings(doubt=10)) == usual  # its fitted weight was noise, so it may not flatter unknown things
+
+
+@pytest.mark.parametrize("extreme", [0, 100])
+def test_feelings_never_give_more_than_everyone(extreme):
+    assert 0 < felt(extreme / 100, feelings(yes=extreme, buyers=extreme)) < 1
 
 
 def test_the_headline_with_more_clicks_is_more_likely_to_win():

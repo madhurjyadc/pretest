@@ -27,6 +27,10 @@ ANSWER_SPREAD = 0.5
 # How far a gap between two forecast click rates can be trusted. Fitted on 300 practice headline
 # tests. On 300 unseen ones, "94% sure" was right 96% of the time and "86% sure" 84%.
 CLICK_TRUST = 3.5
+# How feelings add up to buying a thing at a price: where it starts, then a weight for each number in
+# felt_view(). Fitted on 40 products by benchmark_feelings.py weights. On products it had never seen it
+# was 7.7 points off, against 9.0 for the forecast alone, and no real answers are shown to the AI.
+FELT = (0.263, (0.07, -0.115, -0.042, 0.225, 0.233, 0.608, -0.041, -0.333))
 DRAWS = 20_000
 SURE = 0.95  # real visitors have settled it
 
@@ -43,6 +47,24 @@ def _share(logit):
 def sharpen(share, stretch=STRETCH):
     """The AI's forecast (0 to 1) without its timidness."""
     return float(_share(stretch * _logit(share)))
+
+
+def felt_view(said, numbers):
+    """What the formula looks at. numbers come from llm.price_feelings, said is the picture forecast (0 to 1).
+
+    Need, price pain and guilt, then three shares, then how far the price is above normal and above fair.
+    Want and habit add nothing to these. Doubt is left out on purpose: supermarket brands are all
+    trusted, so its fitted weight was noise with the wrong sign and would flatter an unknown product.
+    """
+    _, need, pain, _, guilt, _, yes, normal, fair, buyers = numbers
+    shares = _logit(np.clip([said, yes / 100, buyers / 100], 0.01, 0.99))
+    return np.array([need, pain, guilt, *shares, -np.log(normal), -np.log(fair)])
+
+
+def felt(said, numbers):
+    """The share who would buy, from what the crowd feels. Takes the place of sharpen() when there is a price."""
+    start, weights = FELT
+    return float(_share(start + felt_view(said, numbers) @ np.array(weights)))
 
 
 def likely(share, inside=0.8, spread=SPREAD):
