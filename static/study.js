@@ -1,0 +1,78 @@
+// A question or a search for a price: draws the result, and waits for it while the crowd answers.
+import { commands, copy, post, toast } from "./app.js";
+
+const $ = q => document.querySelector(q), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const others = JSON.parse($("#others").textContent), isPrice = () => S.kind === "price", isHeads = () => S.kind === "headline", running = () => S.run.state === "running";
+let S = JSON.parse($("#state").textContent); const url = `/s/${S.id}`;
+const money = n => { const text = Number.isInteger(n) ? n.toLocaleString("en") : n.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return /[a-z]$/i.test(S.currency) ? `${S.currency} ${text}` : S.currency + text; };
+const many = () => S.crowds.length > 1, act = () => S.action === "buy" ? "buy" : "sign up", tidy = s => s.trim().replace(/[.?]$/, "");
+
+function words() {
+  const c = S.crowds[0], left = S.audiences.length - S.crowds.length;
+  if (running()) return ["Asking your crowd", S.run.total ? `Step ${Math.min(S.run.done + 1, S.run.total)} of ${S.run.total}. This takes about half a minute for each audience.` : "Getting everyone together."];
+  if (S.run.state === "error") return ["The crowd stopped answering", S.run.error];
+  if (!c) return ["Nobody has been asked yet", "Run it to see what they say."];
+  const who = many() ? `Asked: ${S.crowds.map(x => x.crowd.name).join(" and ")}.` : `Asked: ${c.crowd.name}, aged ${c.crowd.age_min} to ${c.crowd.age_max}.`, waiting = left > 0 ? ` ${left} audience${left === 1 ? " hasn’t" : "s haven’t"} answered yet.` : "";
+  if (isPrice()) {
+    if (many()) return [S.headline, `${S.crowds.map(x => `${x.crowd.name}: about ${money(x.price)}`).join(". ")}.${S.crowds.some(x => x.edge === "high") ? " That is the highest price you asked about, so try higher ones too." : ""}${waiting}`];
+    const range = c.low === c.high ? "" : ` Anything from ${money(c.low)} to ${money(c.high)} earns nearly as much.`, edge = c.edge === "high" ? " That is the highest price you asked about, so try higher ones too." : c.edge === "low" ? " That is the lowest price you asked about, so try lower ones too." : "";
+    return [S.headline, `At that price ${c.share} in 100 would ${act()}.${range}${edge} ${who}${waiting}`];
+  }
+  if (isHeads() && !many()) return [S.headline, `${c.clear ? `It should win about ${c.chance} times in 100, with about ${c.more}% more clicks than the next one.` : `The best one would win only about ${c.chance} times in 100. Try bolder differences between them.`} ${who}`];
+  if (isHeads()) return [S.headline, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}” wins ${x.chance} times in 100`).join(". ")}.${waiting}`];
+  const n = c.in_100[c.top], next = c.in_100[c.second];
+  if (S.scale) return [S.headline, `${c.high} in 100 give one of the two highest marks. ${who}${waiting}`];
+  if (many()) return [S.headline, `${S.crowds.map(x => `${x.crowd.name}: “${tidy(S.choices[x.top])}”, ${x.in_100[x.top]} in 100`).join(". ")}.${waiting}`];
+  return [S.headline, `${n} in 100 pick it, against ${next} for “${tidy(S.choices[c.second])}”. ${c.clear ? `It should come first about ${c.chance} times in 100.` : "Ask real people before you decide."} ${who}${waiting}`];
+}
+
+function answers() {
+  const order = S.choices.map((_, i) => i); if (isHeads()) order.sort((i, j) => S.crowds[0].in_100[j] - S.crowds[0].in_100[i]);
+  const about = isHeads() ? "How many times in 100 each one would win, if one of them really is better. Click rates are for a big news site, so compare them with each other." : "Out of 100 people. The thin line shows where the real number should land, about 4 times out of 5.";
+  const row = (c, i) => `<div class="share${c.top === i ? " top" : ""}">${many() ? `<small>${esc(c.crowd.name)}</small>` : ""}<div class="track" style="--n:${c.in_100[i]}${c.likely ? `;--low:${c.likely[i][0]};--high:${c.likely[i][1]}` : ""}"><i></i>${c.likely ? "<u></u>" : ""}</div><b>${c.in_100[i]}</b>${c.clicks ? `<small>About ${Math.round(c.clicks[i])} clicks per 1,000 visitors</small>` : ""}</div>`;
+  return `<section class="part"><h2>${S.scale ? "Every mark" : isHeads() ? "Every headline" : "Every answer"}</h2><p class="soft">${about}</p><ul class="answers">${order.map(i => `<li><div><h3>${esc(S.choices[i])}</h3>${many() ? "" : `<p>${esc(S.crowds[0].why[i])}</p>`}</div><div>${S.crowds.map(c => row(c, i)).join("")}</div></li>`).join("")}</ul></section>`;
+}
+function priceTable() {
+  return S.crowds.map(c => `<section class="part"><h2>${many() ? esc(c.crowd.name) : "Every price you asked about"}</h2><table class="prices"><thead><tr><th>Price</th><th>Would ${act()}, in 100</th><th>${S.cost ? "Profit" : "Brings in"} from 100 people</th></tr></thead><tbody>${S.prices.map((p, i) => `<tr${p >= c.low && p <= c.high ? ' class="near"' : ""}><td>${money(p)}</td><td>${c.in_100[i]}</td><td>${money(Math.round(c.earn[i]))}</td></tr>`).join("")}</tbody></table></section>`).join("");
+}
+function chart() {
+  const el = $("#chart"); if (!el) return; const w = el.clientWidth, h = 280, pad = { l: 8, r: many() ? 130 : 12, t: 34, b: 26 }, all = S.crowds.flatMap(c => c.line.map(p => p[2])), top = Math.max(...all, 1), low = Math.min(...all, 0), [a, b] = [S.prices[0], S.prices.at(-1)];
+  const x = p => pad.l + (w - pad.l - pad.r) * (p - a) / (b - a), y = e => pad.t + (h - pad.t - pad.b) * (1 - (e - low) / (top - low)), c = S.crowds[0], at = x(c.price), side = at < 120 ? "start" : at > w - 120 ? "end" : "middle";
+  const names = S.crowds.map(k => ({ name: k.crowd.name.slice(0, 16), at: y(k.line.at(-1)[2]) + 4 })).sort((p, q) => p.at - q.at); names.forEach((n, i) => { if (i) n.at = Math.max(n.at, names[i - 1].at + 17); });
+  const ticks = S.prices.filter((_, i) => w > 560 || i % 2 === 0);
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(`What each price brings in from 100 people. The best is about ${money(c.price)}.`)}">${many() ? "" : `<rect class="good" x="${x(c.low)}" y="${pad.t - 6}" width="${Math.max(2, x(c.high) - x(c.low))}" height="${h - pad.t - pad.b + 6}" rx="6"/>`}<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${h - pad.b}" y2="${h - pad.b}"/>
+    ${S.crowds.map((k, i) => `<path class="${i ? "other" : ""}" d="M${k.line.map(p => `${x(p[0]).toFixed(1)} ${y(p[2]).toFixed(1)}`).join("L")}"/>`).join("")}${many() ? names.map(n => `<text x="${w - pad.r + 14}" y="${n.at}">${esc(n.name)}</text>`).join("") : ""}
+    ${S.crowds.map(k => `<circle cx="${x(k.price)}" cy="${y(k.earns)}" r="6"/>`).join("")}${many() ? "" : `<text class="say" x="${at}" y="${y(c.earns) - 14}" text-anchor="${side}">${money(c.price)} brings in the most</text>`}
+    ${ticks.map((p, i) => `<text x="${x(p)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === ticks.length - 1 && w - x(p) < 30 ? "end" : "middle"}">${money(p)}</text>`).join("")}</svg>`;
+}
+function people() {
+  return S.crowds.map(c => `<section class="part"><h2>What ${many() ? esc(c.crowd.name) : "they"} said</h2><p class="soft">Ten simulated people, split the way the forecast is. They give the reasons, not the number.</p><ul class="quotes">${c.crowd.people.filter(p => c.people[p.id]).sort((p, q) => c.people[p.id].answer - c.people[q.id].answer).map(p => `<li><b>${esc(c.asked[c.people[p.id].answer])}</b><span class="soft">${esc(p.name)}, ${p.age}, ${esc(p.occupation)}</span><p>${esc(c.people[p.id].said)}</p></li>`).join("")}</ul></section>`).join("");
+}
+function sure() {
+  const more = others.filter(o => !S.audiences.includes(o.id));
+  return `${more.length && S.audiences.length < 4 ? `<section class="part"><h2>Would someone else answer differently?</h2><p class="soft">Ask another audience the same thing and see them side by side.</p><div class="ask-more">${more.map(o => `<button class="btn" type="button" data-ask="${esc(o.id)}">Ask ${esc(o.name)}</button>`).join("")}</div></section>` : ""}
+    <section class="part"><h2>How sure is this?</h2><p class="soft">${isPrice() ? "Treat it as a strong first guess. On eight real supermarket products it had never seen, the price it picked earned 91% of what the best price would have, on average. The worst pick earned 62%. Other kinds of products are untested, and fewer people buy than say they would, so compare the prices with each other and don’t plan your income on them." : isHeads() ? "On 300 real headline tests it had never seen, each with one clear winner, it picked that winner 9 times out of 10. When it was over 90 in 100 sure, it was right 98 times in 100. Many real headline tests end in a draw though, and those were from one US news site between 2013 and 2015, so check the winner with real visitors. Real tests come from the <a href=\"https://osf.io/jd64p/\" target=\"_blank\" rel=\"noopener\">Upworthy Research Archive</a> (CC BY 4.0)." : "Treat it as a first read. On 47 questions from six real surveys it had never seen, about money, jobs, trust and habits, the forecast was about 6 points off on average. The answer it put first really came first about 2 times out of 3, so look at how far apart the answers are."}</p></section>`;
+}
+function draw() {
+  const [big, small] = words(), done = S.crowds.length && !running();
+  $("#asked").textContent = isPrice() ? S.what : S.text; $("#big").textContent = big; $("#small").textContent = small;
+  $("#progress").hidden = !running(); $("#progress i").style.width = `${S.run.total ? Math.max(4, 100 * S.run.done / S.run.total) : 4}%`;
+  const b = (what, text, cls = "") => `<button class="btn ${cls}" type="button" data-do="${what}">${text}</button>`, open = S.audiences.length > S.crowds.length;
+  $("#does").innerHTML = running() ? "" : `${b("delete", "Delete")}${done ? b("copy", "Copy result") : ""}${b("edit", "Change")}${done && isHeads() ? b("better", "Write better ones", "main") : ""}${open ? b("run", S.run.state === "error" ? "Try again" : "Run", "main") : ""}`;
+  $("#detail").innerHTML = !done ? "" : `${isPrice() ? `<section class="part"><h2>What each price ${S.cost ? "earns you" : "brings in"}</h2><p class="soft">From every 100 people who see it${S.cost ? `, after a cost of ${money(S.cost)} each` : ""}.${many() ? "" : " Prices in the coloured area do nearly as well as the best."}</p><div class="chart" id="chart"></div><form class="cost" id="cost"><label for="each">What does one cost you?</label><input id="each" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" value="${S.cost || ""}"><button class="btn">Update</button></form></section>${priceTable()}` : answers()}${people()}${sure()}`;
+  chart();
+}
+async function wait() {
+  while (running()) { await new Promise(r => setTimeout(r, 900)); try { S = await (await fetch(`${url}/state`)).json(); } catch { toast("Pretest stopped. Start it again and reload this page."); return; } if (running()) draw(); }
+  if (S.run.state === "error") draw(); else location.reload();
+}
+const markdown = () => [`## ${words()[0]}`, "", `${isPrice() ? S.what : S.text}`, "", words()[1], "", ...(isPrice() ? S.crowds.flatMap(c => [`| Price | Would ${act()} (in 100) | From 100 people |`, "| ---: | ---: | ---: |", ...S.prices.map((p, i) => `| ${money(p)} | ${c.in_100[i]} | ${money(Math.round(c.earn[i]))} |`), ""]) : [`| Answer | ${S.crowds.map(c => c.crowd.name).join(" | ")} |`, `| --- |${" ---: |".repeat(S.crowds.length)}`, ...S.choices.map((x, i) => `| ${x.replace(/\|/g, "\\|")} | ${S.crowds.map(c => c.in_100[i]).join(" | ")} |`), ""]), "_A forecast from simulated people, made with Pretest Labs._"].join("\n");
+const go = async fields => { const a = await post(`${url}/run`, fields); if (a.error) return; S = a; draw(); scrollTo(0, 0); $("#main").scrollTop = 0; wait(); };
+const does = { better: async () => { toast("Writing four new headlines…"); const a = await post(`${url}/better`); if (!a.error) location.href = a.url; }, again: async () => { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(), edit: () => $("#edit").showModal(), copy: () => copy(markdown(), "Result"), run: () => go({}) };
+document.addEventListener("click", e => { const b = e.target.closest("[data-do],[data-ask]"); if (b?.dataset.do) does[b.dataset.do](); else if (b) go({ audience: b.dataset.ask }); });
+document.addEventListener("submit", async e => {
+  if (e.target.id === "edit-form") { e.preventDefault(); const a = await post(url, Object.fromEntries(new FormData(e.target))); if (!a.error) { S = a; $("#edit").close(); draw(); wait(); } }
+  else if (e.target.id === "cost") { e.preventDefault(); const a = await post(url, { cost: e.target.cost.value }); if (!a.error) { S = a; draw(); } }
+});
+addEventListener("resize", chart); commands.push({ label: "Copy result as Markdown", when: () => S.crowds.length, run: does.copy }, { label: "Make a copy", run: does.again }, { label: "Write better headlines", when: () => isHeads() && S.crowds.length, run: does.better }, { label: "Delete this", run: does.delete });
+draw(); if (running()) wait();

@@ -25,7 +25,7 @@ export function room(el, groups) {
   const hush = () => { if (!bubble) return; const b = bubble; bubble = null; clearTimeout(b.timer); b.classList.add("bye"); setTimeout(() => b.remove(), 200); };
   function speak(p, ms) {
     hush(); if (!p.person.id) return; const x = p.person, b = document.createElement("div"); b.className = "bubble";
-    b.innerHTML = `<b>${esc(x.name)}, ${x.age}</b>${x.said ? esc(cut(x.said.split(/(?<=[.!?])\s+/)[0], 78)) : esc(x.occupation)}${x.said ? `<span class="soft">on “${esc(cut(p.group.about, 24))}”</span>` : ""}`; el.append(b);
+    b.innerHTML = `<b>${esc(x.name)}, ${x.age}</b>${x.said ? esc(cut(x.said.split(/(?<=[.!?])\s+/)[0], 78)) : esc(x.occupation)}${x.said ? `<span class="soft">on “${esc(cut(x.about ?? p.group.about, 24))}”</span>` : ""}`; el.append(b);
     const spot = p.from ? p.to : p, half = b.offsetWidth / 2, left = Math.min(crowd.w - half, Math.max(half, spot.x)); b.style.left = left + "px"; b.style.top = spot.top - 12 + "px"; b.style.setProperty("--tip", Math.max(18 - half, Math.min(half - 18, spot.x - left)) + "px");
     bubble = b; if (ms) b.timer = setTimeout(hush, ms); crowd.hop(p);
   }
