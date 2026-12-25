@@ -11,8 +11,18 @@ import numpy as np
 from google import genai
 from google.genai import errors, types
 
-ACTIONS = {"buy": "buy this product", "sign up": "sign up for this"}
-USUALLY = {"buy": "buy this kind of product", "sign up": "sign up for this kind of service"}
+ACTIONS = {
+    "buy": "buy this product",
+    "sign up": "sign up for this",
+    "click": "click on this",
+    "say yes": "say yes to this",
+}
+USUALLY = {
+    "buy": "buy this kind of product",
+    "sign up": "sign up for this kind of service",
+    "click": "click on this kind of thing",
+    "say yes": "say yes to this kind of thing",
+}
 RETRYABLE = {429, 500, 503}
 MAX_ATTEMPTS = 6
 
@@ -60,8 +70,155 @@ def reaction_question(action):
     )
 
 
-def reaction(ask, image, mime, persona, action):
-    return ask(_system_prompt(persona), reaction_question(action), image, mime)
+def reaction(ask, image, mime, persona, action, situation=""):
+    setting = f"The situation: {situation}\n" if situation else ""
+    return ask(_system_prompt(persona), setting + reaction_question(action), image, mime)
+
+
+def reaction_as(ask, image, mime, persona, action, would, situation=""):
+    """The reaction of someone whose decision is known: what won them over, or what stopped them."""
+    setting = f"The situation: {situation}\n" if situation else ""
+    return ask(
+        _system_prompt(persona),
+        f"{setting}You looked at this, weighed it up, and decided you {'would' if would else 'would not'} {ACTIONS[action]}.\n"
+        "Start with one short sentence that says so in words only, in your own way: no numbers, scores or odds. "
+        f"Then say in 1-2 sentences what {'won you over, and any doubt you still have' if would else 'stopped you'}. "
+        "Do not invent details about your life beyond what you were told.",
+        image,
+        mime,
+    )
+
+
+def follow_up(ask, image, mime, persona, said, question):
+    """The same simulated person answers one more question about what they just saw."""
+    return ask(
+        _system_prompt(persona),
+        f"You looked at this and said: {said}\n\nThe interviewer now asks you: {question}\n"
+        "Answer in 1 to 3 short, plain sentences, as yourself.",
+        image,
+        mime,
+    )
+
+
+def explain(ask, reactions, action):
+    """What the reactions to one option have in common: {"pull": [], "push": [], "next": ""}."""
+    listing = "\n".join(f"- {text}" for text in reactions)
+    raw = ask(
+        "You are a careful researcher who sums up interviews in plain, everyday words.",
+        f"People looked at one option and said how likely they are to {ACTIONS[action]}:\n{listing}\n\n"
+        "Return only JSON with three keys:\n"
+        '"pull": up to 3 things that made people want it, most common first.\n'
+        '"push": up to 3 things that put people off, most common first.\n'
+        '"next": one specific change worth testing next, as an instruction of at most 18 words.\n'
+        "Each pull and push is a phrase of 2 to 7 words. Use only what people said. Leave a list "
+        "empty when nobody said such a thing.",
+    )
+    found = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
+    return {
+        "pull": [str(x) for x in found["pull"]][:3],
+        "push": [str(x) for x in found["push"]][:3],
+        "next": str(found["next"][0] if isinstance(found["next"], list) else found["next"]),
+    }
+
+
+def forecast_share(ask, image, mime, audience, action, facts="", past=()):
+    """Share of real people (0 to 1) who would say yes to this page.
+
+    Asks for the crowd's rate instead of counting panel votes: when everyone is 40% likely
+    to buy, every persona says no and the votes add up to 0%, not 40%. Naming the normal
+    price first matters: without it the forecast barely reacts to an expensive price.
+    facts and past ([(what, share)], real results on other things) are only mentioned when
+    there are any. Benchmarked wording: see benchmark_share.py before changing it.
+    """
+    known = f"What is really known about this group:\n{facts}\n\n" if facts else ""
+    if past:
+        known += (
+            "Here is how many really said yes to other things:\n"
+            + "\n".join(f"- {what} -> {100 * share:.0f}%" for what, share in past)
+            + "\nFirst learn from these how this crowd behaves: which kinds of things it says yes to more or "
+            "less than you would expect.\n\n"
+        )
+    raw = ask(
+        "You forecast how real people behave in consumer surveys. You are judged on how "
+        "close your percentages are to what actually happened.",
+        f"A large, ordinary cross-section of this group took an online survey: {audience}. "
+        f"Each person saw only this image and answered: would you {ACTIONS[action]}, yes or no?\n\n{known}"
+        "Work it out in three short lines:\n"
+        "1. What this kind of thing normally costs, and how far above or below that this "
+        "price is (or say no price is shown).\n"
+        "2. How many of this group want this kind of thing at all.\n"
+        "3. How they react to this price. People say no quickly once a price is clearly "
+        "above normal.\n"
+        "Then end with a last line holding only the forecast percent who said yes, like 35%.",
+        image,
+        mime,
+    )
+    last_line = raw.strip().rsplit("\n", 1)[-1]
+    found = re.fullmatch(r"\W*(\d+(?:\.\d+)?)\s*%?\W*", last_line)
+    if not found or float(found.group(1)) > 100:
+        raise ValueError(f"expected a percent from 0 to 100, got: {last_line[:200]}")
+    return float(found.group(1)) / 100
+
+
+def lessons(ask, tests):
+    """What several tests teach together: [{"point": str, "tests": [numbers from 1]}]."""
+    listing = "\n\n".join(f"TEST {i}\n{text}" for i, text in enumerate(tests, 1))
+    raw = ask(
+        "You are a careful researcher who only claims what the evidence shows, in plain, everyday words.",
+        f"These are tests of ideas for one product. Numbers are how many in 100 would say yes.\n\n{listing}\n\n"
+        "What do they teach about these people that will still be true for the next idea? Return only a JSON "
+        'list of up to 4 objects: {"point": one sentence of at most 16 words, "tests": the numbers of the '
+        "tests that show it}. Only include a point that at least two tests show. A real result counts more "
+        "than a forecast. Return [] if nothing repeats.",
+    )
+    found = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
+    points = [{"point": str(x["point"]), "tests": sorted({int(n) for n in x["tests"] if 1 <= int(n) <= len(tests)})} for x in found]
+    return [p for p in points if len(p["tests"]) > 1][:4]
+
+
+def numbered_answers(raw, count):
+    """The numbers in lines like "7: 3.5" or "7. 3.5". Empty unless there is one for each line, in order."""
+    found = re.findall(r"^\W*(\d+)\W*?(?::\W*|[.)]\s+|\s[-–]\s)(\d+(?:\.\d+)?)", raw, re.MULTILINE)
+    return [float(answer) for _, answer in found] if [int(n) for n, _ in found] == list(range(1, count + 1)) else []
+
+
+def forecast_crowd(ask, crowd, question, options, past_results=()):
+    """Share of the crowd (0 to 1) saying yes to each option, learned from real past results.
+
+    options and past_results: [(name, [(condition, share)])], where condition is what changes,
+    such as "at $3.99". Shares in options are ignored. Real results on other things teach the
+    crowd's habits, such as saying yes to basics and no to treats.
+    Benchmarked wording: see benchmark_crowd.py before changing it.
+    """
+    learn = ""
+    if past_results:
+        listing = "\n".join(
+            f"- {name}: " + ", ".join(f"{condition} -> {100 * share:.0f}%" for condition, share in results)
+            for name, results in past_results
+        )
+        learn = (
+            f"Here is what real people said in this same survey about other things:\n{listing}\n\n"
+            "First learn from these how this crowd behaves: which kinds of things it says yes to "
+            "more or less than you would expect, and how the condition moves it. Then forecast the "
+            "new ones.\n\n"
+        )
+    lines, count = [], 0
+    for name, conditions in options:
+        lines.append(name)
+        for condition, _ in conditions:
+            count += 1
+            lines.append(f"  {count}. {condition}")
+    raw = ask(
+        "You forecast how real crowds behave in surveys. You are judged on how close your "
+        "percentages are to what actually happened.",
+        f"Large groups of {crowd} took an online survey. {question}\n\n{learn}NEW\n" + "\n".join(lines)
+        + f"\n\nFor every numbered line, forecast the percent who said yes.\nReply with only {count} "
+        "lines, each like 7: 35 (line number, colon, percent).",
+    )
+    shares = [percent / 100 for percent in numbered_answers(raw, count)]
+    if not shares or not all(0 <= s <= 1 for s in shares):
+        raise ValueError(f"expected {count} percents from 0 to 100, got: {raw[:200]}")
+    return shares
 
 
 def rate_sentences(ask, sentences):
@@ -75,24 +232,29 @@ def rate_sentences(ask, sentences):
         f"Reply with only {len(sentences)} lines, each like 7: 3.5 (line number, colon, rating)."
     )
     raw = ask("You are a careful survey coder.", prompt)
-    found = re.findall(r"^\W*(\d+)\W*:\W*([\d.]+)", raw, re.MULTILINE)
-    ratings = [float(rating) for _, rating in found]
-    in_order = [int(number) for number, _ in found] == list(range(1, len(sentences) + 1))
-    if not in_order or not all(1 <= r <= 5 for r in ratings):
+    ratings = numbered_answers(raw, len(sentences))
+    if not ratings or not all(1 <= r <= 5 for r in ratings):
         raise ValueError(f"expected {len(sentences)} ratings from 1 to 5, got: {raw[:200]}")
     return ratings
 
 
-def flesh_out_personas(ask, brief, skeletons):
+def flesh_out_personas(ask, brief, skeletons, besides=()):
     """Fill in name, occupation, budget_note and traits. Age and budget come fixed.
+
+    brief["facts"] is what the user really knows about the group; besides are people who are
+    already in it, so that someone new is really someone else.
 
     The prompt never sees the product: people who know it arrive with ready-made opinions
     and repeat those instead of reacting to the page.
     """
+    known = f"What is really known about this group:\n{brief['facts']}\n\n" if brief.get("facts") else ""
+    others = "Already in the group, so write someone different: " + "; ".join(besides) + "\n\n" if besides else ""
     prompt = (
-        f"Target audience: {brief['audience']}\n\n"
-        "Write one realistic, distinct person for each skeleton below. Keep the given "
-        "age, budget and skepticism exactly. Make them varied, not idealised fans. Return "
+        f"The group: {brief['audience']}\n\n{known}{others}"
+        "Write one realistic, distinct person from this group for each skeleton below. Every "
+        "one of them must truly belong to the group as described, at any age or budget: if it "
+        "names a job, a habit or a place, each person has it now. Vary everything else. Keep the "
+        "given age, budget and skepticism exactly. Do not make them idealised fans. Return "
         "only a JSON list in the same order, each with: name, occupation (one short phrase), "
         "budget_note (one sentence on how they spend in general), traits (one sentence on "
         "daily life and how they decide what to buy). Facts about the person only: no "
@@ -107,7 +269,8 @@ def flesh_out_personas(ask, brief, skeletons):
 class ClaudeCode:
     """Answers through the local `claude` CLI on the user's subscription.
 
-    --safe-mode keeps CLAUDE.md, hooks and MCP servers out of the persona's prompt.
+    --safe-mode keeps CLAUDE.md, hooks and MCP servers out of the persona's prompt. An
+    advisor model set in the user's settings gets through it, and personas then talk about it.
     The CLI has no temperature setting, so the paper's T=0.5 is not applied here.
     """
 
@@ -123,6 +286,7 @@ class ClaudeCode:
         message = {"type": "user", "message": {"role": "user", "content": content}}
         cmd = [
             "claude", "-p", "--safe-mode", "--model", self.model, "--tools", "",
+            "--settings", '{"advisorModel": ""}',
             "--no-session-persistence", "--system-prompt", system,
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         ]
