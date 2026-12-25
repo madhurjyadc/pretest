@@ -21,7 +21,7 @@ export function room(el, groups) {
     }
     if (signs) signs.style.gridTemplateColumns = `repeat(${n},minmax(0,1fr))`; if (signs) signs.style.columnGap = gap + "px";
   }
-  let bubble = null, over = null;
+  let bubble = null, over = null, lit = false;
   const hush = () => { if (!bubble) return; const b = bubble; bubble = null; clearTimeout(b.timer); b.classList.add("bye"); setTimeout(() => b.remove(), 200); };
   function speak(p, ms) {
     hush(); if (!p.person.id) return; const x = p.person, b = document.createElement("div"); b.className = "bubble";
@@ -32,16 +32,23 @@ export function room(el, groups) {
   place(true); crowd.onresize = () => { hush(); place(); };
   // Now and then someone says what they last thought.
   const talkers = all.filter(p => p.person.said), rest = all.filter(p => p.person.id); let turn = Math.floor(Math.random() * 10);
-  const next = () => { if (document.hidden || over) return; const list = talkers.length ? talkers : rest; if (list.length) speak(list[turn++ * 7 % list.length], 4600); };
+  const next = () => { if (document.hidden || over || lit) return; const list = talkers.length ? talkers : rest; if (list.length) speak(list[turn++ * 7 % list.length], 4600); };
   if (!still && !quiet) { setTimeout(next, 1400); setInterval(next, 7000); }
   const c = crowd.canvas, find = e => { const r = c.getBoundingClientRect(); return crowd.at(e.clientX - r.left, e.clientY - r.top) ?? null; };
-  if (quiet) return;
+  const wave = () => all.forEach(p => crowd.hop(p, p.x / crowd.w * 260, 1.3));
+  if (quiet) return el.closest("a")?.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") wave(); });
+  // A page can ask who gave an answer: "light" with a set of "audience/person" puts just them in colour, and with nothing puts everyone back.
+  el.addEventListener("light", ({ detail }) => {
+    lit = !!detail; if (lit) hush();
+    for (const p of all) { const yes = lit ? detail.has(`${p.group.id}/${p.person.id}`) : p.person.stance === "yes", was = p.yes; p.yes = yes; p.line = lit || p.person.stance !== "torn" ? null : "#141414"; p.mood = lit ? (yes ? "yes" : "no") : p.person.stance ?? "calm"; if (yes && !was) crowd.hop(p, p.x / crowd.w * 90, 1.2); }
+    crowd.wake();
+  });
   c.addEventListener("pointermove", e => { if (e.pointerType === "touch") return; const p = find(e); if (p === over) return; over = p; c.style.cursor = p ? "pointer" : ""; p ? speak(p) : hush(); });
   c.addEventListener("pointerleave", () => { over = null; hush(); });
   // Click someone: the row jumps, and you are taken to them.
   c.addEventListener("click", e => { const p = find(e); if (!p) return; crowd.ripple(p); setTimeout(() => { location.href = p.group.test && p.person.id ? `/p/${p.group.test}#${p.group.id}/${p.person.id}` : `/a/${p.group.id}`; }, still ? 0 : 380); });
   // They notice what you do: someone looks up as you type, and everyone jumps when it is sent.
-  let strokes = 0; const wave = () => all.forEach(p => crowd.hop(p, p.x / crowd.w * 260, 1.3));
+  let strokes = 0;
   el.addEventListener("input", () => { if (++strokes % 2) crowd.hop(all[Math.floor(Math.random() * all.length)]); });
   for (const what of ["paste", "drop", "submit"]) el.addEventListener(what, wave);
 }

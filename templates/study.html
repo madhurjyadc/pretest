@@ -6,7 +6,7 @@
 <header class="bar-top"><a class="crumb" href="/project/{{ project.id }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>{{ project.name }}</a><div id="does"></div></header>
 <div class="answer" aria-live="polite"><p class="soft" id="asked"></p><h1 id="big"></h1><p class="soft" id="small"></p><div class="progress" id="progress" hidden><i></i></div></div>
 <section class="hero"><div class="scene" data-place="{{ project.place }}"></div>{{ room(groups) }}</section>
-<div id="detail"></div>
+<div class="below" id="below" hidden><div class="below-top"><nav class="views glide" aria-label="Parts of the result"></nav></div><div id="detail"></div></div>
 </div><div id="share" class="menu" hidden></div>
 <dialog id="edit" class="ask form" aria-labelledby="edit-h"><h2 id="edit-h">{{ {"question": "Change the question", "headline": "Change the headlines", "price": "Change the prices"}[study.kind] }}</h2><p>Everyone is asked again, so the result will change.</p><form id="edit-form"><input type="hidden" name="kind" value="{{ study.kind }}">
 {% if study.kind == "headline" %}<label>Headlines, one per line<textarea name="choices" rows="5" required>{{ study.choices|join("\n") }}</textarea></label>
