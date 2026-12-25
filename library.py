@@ -1,0 +1,198 @@
+"""Projects and audiences, and how a test uses them.
+
+    projects/.library/projects/<id>.json    {id, name, about, tint, place, learned}
+    projects/.library/audiences/<id>.json   {id, project, name, audience, age_min, age_max, facts, people, seed}
+
+A test (a folder owned by project.py) names its project and its audiences in brief.json. When it
+runs it copies each audience into its own crowds.json, so changing an audience later never
+changes a finished result; the next run picks the changes up.
+"""
+
+import re
+import time
+
+import project as proj
+
+CROWD = ("name", "audience", "age_min", "age_max", "facts", "people", "seed")
+TINTS = ("sky", "butter", "sage", "rose", "apricot", "sea")  # the ground behind a project's people, see app.css
+# Where a project's people stand (drawn in static/places.js), and the words that suggest it.
+PLACES = {
+    "kitchen": "cook food meal recipe kitchen grocer snack restaurant eat diet dinner",
+    "street": "car bike vehicle garage mechanic repair deliver scooter taxi driv shop",
+    "metro": "commut news phone train travel headline read city",
+    "home": "home famil parent kid rent sleep story stories tv",
+    "cafe": "coffee cafe tea drink student",
+    "office": "work team saas develop engineer freelanc invoice job software bank code",
+    "park": "hike hiking outdoor run fitness dog walk garden weekend",
+}
+ASKED = ("audience", "age_min", "age_max", "facts", "people")  # what makes an answer out of date
+
+
+def _folder(kind):
+    path = proj.PROJECTS_DIR / ".library" / kind
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _all(kind):
+    return sorted((proj.read_json(p, {}) for p in _folder(kind).glob("*.json")), key=lambda x: x["made"])
+
+
+def _get(kind, id_):
+    path = _folder(kind) / f"{proj.slugify(id_)}.json"
+    return proj.read_json(path, None)
+
+
+def _create(kind, name, **fields):
+    base = id_ = proj.slugify(name)[:40].strip("-")
+    number = 1
+    while (_folder(kind) / f"{id_}.json").exists():
+        number += 1
+        id_ = f"{base}-{number}"
+    item = {"id": id_, "name": name, "made": time.time()} | fields
+    proj.write_json(_folder(kind) / f"{id_}.json", item)
+    return item
+
+
+def _save(kind, id_, changes):
+    item = _get(kind, id_) | changes
+    proj.write_json(_folder(kind) / f"{id_}.json", item)
+    return item
+
+
+def _trash(kind, id_):
+    bin_ = proj.PROJECTS_DIR / ".trash"
+    bin_.mkdir(exist_ok=True)
+    (_folder(kind) / f"{id_}.json").rename(bin_ / f"{kind}-{id_}-{int(time.time())}.json")
+
+
+def projects():
+    return _all("projects")
+
+
+def project(id_):
+    return _get("projects", id_)
+
+
+def create_project(name, about=""):
+    used = [p.get("tint") for p in projects()]
+    return _create("projects", name, about=about, tint=min(TINTS, key=used.count), learned=None)
+
+
+def place(project_):
+    """The place someone picked, or the one its words and audiences suggest."""
+    if project_.get("place") in PLACES:
+        return project_["place"]
+    said = " ".join([project_["name"], project_.get("about", "")] + [a["audience"] for a in audiences(project_["id"])])
+    words = re.findall(r"[a-z]+", said.lower())
+    fits = {name: sum(w.startswith(tuple(hints.split())) for w in words) for name, hints in PLACES.items()}
+    best = max(fits, key=fits.get)
+    return best if fits[best] else list(PLACES)[sum(map(ord, project_["id"])) % len(PLACES)]
+
+
+def save_project(id_, **changes):
+    return _save("projects", id_, changes)
+
+
+def trash_project(id_):
+    """The project with its audiences and tests. All of it stays on disk in projects/.trash."""
+    for slug in tests(id_):
+        proj.trash(proj.PROJECTS_DIR / slug)
+    for audience_ in audiences(id_):
+        _trash("audiences", audience_["id"])
+    _trash("projects", id_)
+
+
+def audiences(project_id):
+    return [a for a in _all("audiences") if a["project"] == project_id]
+
+
+def audience(id_):
+    return _get("audiences", id_)
+
+
+def create_audience(project_id, name, audience, age_min, age_max, facts="", people=(), seed=None):
+    made = _create(
+        "audiences", name, project=project_id, audience=audience, age_min=age_min, age_max=age_max,
+        facts=facts, people=list(people), seed=seed,
+    )
+    return made if seed else save_audience(made["id"], seed=made["id"])
+
+
+def save_audience(id_, **changes):
+    return _save("audiences", id_, changes)
+
+
+def trash_audience(id_):
+    _trash("audiences", id_)
+
+
+def tests(project_id):
+    return [s for s in proj.list_projects() if proj.read_json(proj.PROJECTS_DIR / s / "brief.json", {}).get("project") == project_id]
+
+
+def _copy(audience_):
+    return {"id": audience_["id"]} | {key: audience_[key] for key in CROWD}
+
+
+def crowds(test):
+    """The audiences of a test as it last saw them. One that has not been asked yet is shown as it is now."""
+    frozen = proj.read_json(test / "crowds.json", {})
+    result = []
+    for id_ in proj.read_json(test / "brief.json", {}).get("audiences", []):
+        now, then = audience(id_), frozen.get(id_)
+        if now or then:
+            changed = bool(now and then) and any(now[key] != then[key] for key in ASKED)
+            result.append((then or _copy(now)) | {"changed": changed, "name": (now or then)["name"]})
+    return result
+
+
+def freeze(test, past=()):
+    """Copy the audiences as they are now into the test, with the real results known so far."""
+    frozen = proj.read_json(test / "crowds.json", {})
+    for id_ in proj.read_json(test / "brief.json", {}).get("audiences", []):
+        if now := audience(id_):
+            frozen[id_] = _copy(now) | {"past": list(past)}
+    proj.write_json(test / "crowds.json", frozen)
+
+
+def real_results(project_id):
+    """What really happened in this project: [{test, option, audience, action, what, in_100}]."""
+    found = []
+    for slug in tests(project_id):
+        test = proj.PROJECTS_DIR / slug
+        real, brief = proj.read_json(test / "real.json", {}), proj.read_json(test / "brief.json", {})
+        for option in proj.options(test) if real else []:
+            # "Picture 2" teaches nobody anything. A picture with a name of its own might.
+            if option["words"] is None and option["label"].startswith("Picture "):
+                continue
+            for crowd in crowds(test):
+                value = real.get(f"{crowd['id']}|{option['name']}")
+                if value is not None:
+                    found.append({
+                        "test": slug, "option": option["name"], "audience": crowd["id"], "action": brief["action"],
+                        "what": proj.one_line(option["label"], 160), "in_100": value,
+                    })
+    return found
+
+
+def adopt_strays():
+    """Tests from before projects existed get a project and an audience of their own, people included."""
+    for slug in proj.list_projects():
+        test = proj.PROJECTS_DIR / slug
+        brief = proj.read_json(test / "brief.json", {})
+        if "project" in brief or not proj.screenshots(test):  # nothing in it to keep
+            continue
+        home = create_project(brief["name"])
+        ids = []
+        if brief.get("audience"):
+            people = proj.read_json(test / "personas.json", [])
+            made_for = proj.read_json(test / "people_for.json", None)
+            same = made_for in (None, [brief["audience"], brief["age_min"], brief["age_max"]])
+            ids = [create_audience(
+                home["id"], proj.short_name(brief["audience"]), brief["audience"], brief["age_min"], brief["age_max"],
+                people=people if same else [], seed=slug,
+            )["id"]]
+        proj.write_json(test / "brief.json", brief | {"project": home["id"], "audiences": ids})
+        if ids:
+            freeze(test)
