@@ -1,7 +1,15 @@
 import numpy as np
 import pytest
 
-from odds import TAUGHT, chances, launches, likely, sharpen, with_real_people
+from odds import (
+    TAUGHT,
+    chances,
+    click_chances,
+    launches,
+    likely,
+    sharpen,
+    with_real_people,
+)
 
 
 def test_sharpening_moves_forecasts_away_from_the_middle_and_keeps_their_order():
@@ -77,3 +85,9 @@ def test_nobody_saying_yes_yet_is_fine():
 def test_a_forecast_that_saw_real_answers_is_sharpened_less():
     assert 0.8 < sharpen(0.8, TAUGHT) < sharpen(0.8)
     assert sharpen(0.5, TAUGHT) == pytest.approx(0.5)
+
+
+def test_the_headline_with_more_clicks_is_more_likely_to_win():
+    close, far = click_chances([14, 15]), click_chances([10, 20])
+    assert close[1] > 0.5 and far[1] > 0.95 and far[1] > close[1]
+    assert sum(click_chances([1, 5, 5, 0])) == pytest.approx(1)
