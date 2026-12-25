@@ -1,0 +1,51 @@
+// What every page shares: the command menu, short messages, copying, and the N and ⌘K keys.
+const $ = q => document.querySelector(q), palette = $("#palette"), field = $("#palette input"), list = $("#found");
+/** Pages add their own commands here: { label, hint, run }. */
+export const commands = [];
+const everywhere = [
+  { label: "New test", hint: "N", run: () => $("#new").requestSubmit() }, { label: "New project", run: () => $("#new-project").showModal() }, { label: "All projects", run: () => { location.href = "/"; } }, { label: "Track record", run: () => { location.href = "/record"; } },
+  ...JSON.parse($("#names").textContent).map(([label, href, hint]) => ({ label, hint, run: () => { location.href = href; } })),
+];
+let found = [], at = 0, timer;
+
+export function toast(text, label, act) {
+  const el = $("#toast"); el.textContent = text; el.hidden = true; void el.offsetWidth; el.hidden = false;
+  if (label) { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { el.hidden = true; act(); }; el.append(b); }
+  clearTimeout(timer); timer = setTimeout(() => { el.hidden = true; }, label ? 7000 : 3500);
+}
+export async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast("Your browser blocked copying. Click the page and try again."); }
+}
+/** Post fields and get JSON back. Problems are shown and come back as { error }. */
+export async function post(path, fields = {}) {
+  const body = fields instanceof FormData ? fields : new FormData(); if (body !== fields) for (const [k, v] of Object.entries(fields)) body.append(k, v);
+  let answer;
+  try { const r = await fetch(path, { method: "POST", body }); answer = await r.json().catch(() => ({ error: "Something went wrong. Please try again." })); }
+  catch { answer = { error: "Pretest isn’t running. Start it again, then retry." }; }
+  if (answer.error) toast(answer.error); return answer;
+}
+function show() {
+  const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+  found = [...commands.filter(c => !c.when || c.when()), ...everywhere].filter(c => words.every(w => c.label.toLowerCase().includes(w))); at = Math.max(0, Math.min(at, found.length - 1));
+  list.replaceChildren(...found.map((c, i) => { const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span"); a.textContent = c.label; b.textContent = c.hint ?? ""; li.append(a, b); li.id = `c${i}`; li.role = "option"; li.ariaSelected = i === at; li.onpointermove = () => { if (at !== i) { at = i; mark(); } }; li.onclick = () => pick(i); return li; }));
+  if (!found.length) { const li = document.createElement("li"); li.textContent = "Nothing by that name."; list.append(li); } mark();
+}
+function mark() { [...list.children].forEach((li, i) => { li.ariaSelected = i === at; }); field.setAttribute("aria-activedescendant", `c${at}`); list.children[at]?.scrollIntoView({ block: "nearest" }); }
+function pick(i) { const c = found[i]; palette.close(); c?.run(); }
+export function openPalette() { field.value = ""; at = 0; show(); palette.showModal(); }
+
+field.addEventListener("input", () => { at = 0; show(); });
+field.addEventListener("keydown", e => { const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (by && found.length) { e.preventDefault(); at = (at + by + found.length) % found.length; mark(); } else if (e.key === "Enter") { e.preventDefault(); pick(at); } });
+$("#search").addEventListener("click", openPalette);
+addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette.open ? palette.close() : openPalette(); }
+  else if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches("input,textarea,select") && !$("dialog[open]")) { e.preventDefault(); $("#new").requestSubmit(); }
+});
+// Anything with data-open="id" opens that dialog; data-close and a click outside close it.
+document.addEventListener("click", e => {
+  const open = e.target.closest("[data-open]"), box = e.target.closest("dialog");
+  if (open) $(`#${open.dataset.open}`).showModal(); else if (box && (e.target === box || e.target.closest("[data-close]"))) box.close();
+});
+// A small face for each project, the first person of its first audience.
+const faces = document.querySelectorAll("[data-face]");
+if (faces.length) import("./people.js").then(({ drawing, look }) => faces.forEach(el => { const { seed, ...about } = JSON.parse(el.dataset.face); el.innerHTML = drawing(look(seed, about), "calm", "130 -110 760 760", "#141414"); }));

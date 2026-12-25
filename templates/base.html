@@ -3,70 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Pretest{% endblock %}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
-<style>
-  :root { --ground:#f5f5f4; --surface:#fff; --raised:#eeeeee; --border:#e6e6e6; --rule:#f0f0f0; --control:#d4d4d4; --text:#0a0a0a; --muted:#6b6b6b; --accent:#141414; --negative:#c4242a; --chart-1:#141414; --chart-2:#8a8a8a; --chart-3:#1d5fbf; --gap:12px; --pad:24px; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:400 14px/1.5 Geist, Inter, system-ui, sans-serif; color:var(--text); background:var(--ground); }
-  .num { font-variant-numeric:tabular-nums; }
-  .muted { color:var(--muted); }
-  a { color:inherit; text-decoration:none; }
-  h1 { font-size:30px; font-weight:500; margin:0; line-height:1.2; letter-spacing:-0.02em; }
-  h2 { font-size:16px; font-weight:500; margin:0; }
-  .bar-top { height:64px; display:flex; align-items:center; }
-  .wrap { width:100%; max-width:1120px; margin:0 auto; padding:0 16px; }
-  .wordmark { font-size:16px; font-weight:500; }
-  main { padding:24px 0 120px; display:grid; gap:56px; }
-  .head { display:flex; justify-content:space-between; align-items:flex-start; gap:var(--gap); flex-wrap:wrap; }
-  .head p { margin:4px 0 0; }
-  .actions { display:flex; gap:8px; align-items:center; }
-  .section-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--gap); min-height:36px; }
-  button, .btn { height:36px; padding:0 16px; border:0; border-radius:6px; font:500 14px/1 Geist, Inter, system-ui, sans-serif; cursor:pointer; background:#e5e5e5; color:var(--text); display:inline-flex; align-items:center; justify-content:center; gap:8px; }
-  button:hover, .btn:hover { background:#dcdcdc; }
-  button.primary, .btn.primary { background:var(--accent); color:#fff; }
-  button.primary:hover, .btn.primary:hover { background:#333; }
-  button:disabled { opacity:.4; cursor:default; }
-  button:active:not(:disabled) { transform:scale(.98); }
-  :focus-visible { outline:2px solid var(--chart-3); outline-offset:2px; }
-  label { display:block; font-size:14px; color:var(--muted); margin:16px 0 4px; }
-  input, textarea { width:100%; height:36px; padding:0 12px; border:1px solid var(--control); border-radius:6px; font:inherit; background:var(--surface); color:var(--text); }
-  textarea { height:auto; min-height:72px; padding:8px 12px; resize:vertical; }
-  input::placeholder, textarea::placeholder { color:#9a9a9a; }
-  .ages { display:flex; align-items:center; gap:8px; } .ages input { width:80px; }
-  .seg { display:inline-flex; background:var(--raised); border-radius:6px; padding:2px; }
-  .seg label { margin:0; position:relative; }
-  .seg input { position:absolute; opacity:0; inset:0; width:100%; height:100%; cursor:pointer; }
-  .seg span { display:block; padding:0 16px; line-height:32px; border-radius:4px; color:var(--muted); font-size:14px; }
-  .seg input:checked + span { background:var(--surface); color:var(--text); }
-  .seg input:focus-visible + span { outline:2px solid var(--chart-3); }
-  .card { background:var(--surface); border-radius:12px; }
-  .error { color:var(--negative); margin:var(--gap) 0 0; }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:var(--gap); }
-  .tile { margin:0; background:var(--surface); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
-  .shot { position:relative; aspect-ratio:4/3; background:var(--surface); border-bottom:1px solid var(--rule); }
-  .shot img { width:100%; height:100%; object-fit:contain; display:block; }
-  .tile figcaption { padding:16px 20px 20px; display:grid; gap:12px; }
-  .score { display:flex; align-items:baseline; gap:4px; }
-  .big { font-size:30px; font-weight:500; color:var(--chart-3); line-height:1.1; letter-spacing:-0.02em; }
-  .rank { margin-left:auto; font-size:12px; }
-  .bars { display:flex; gap:8px; height:56px; }
-  .bar { flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:4px; }
-  .bar i { align-self:stretch; display:block; min-height:2px; background:var(--chart-3); border-radius:3px 3px 0 0; }
-  .bar small { font-size:12px; line-height:12px; }
-  .said { background:var(--surface); border-radius:12px; margin-bottom:var(--gap); }
-  .said summary { display:flex; justify-content:space-between; padding:16px 20px; cursor:pointer; font-weight:500; }
-  .quote { display:grid; grid-template-columns:48px 160px 1fr; gap:12px; padding:14px 20px; border-top:1px solid var(--rule); }
-  .quote .low { color:var(--negative); }
-  .quote .who { font-weight:500; }
-  @media (max-width:640px) { .tiles { grid-template-columns:1fr 1fr; } .tile figcaption { padding:12px; } .quote { grid-template-columns:48px 1fr; } .quote span:last-child { grid-column:1 / -1; } }
-</style>
+<title>{% block title %}Pretest Labs{% endblock %}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='%23fff' stroke='%23141414' stroke-width='2'%3E%3Ccircle cx='12' cy='7' r='5'/%3E%3Cpath d='M2 23a10 10 0 0 1 20 0z'/%3E%3C/g%3E%3Cpath d='M12 1a6 6 0 0 0 0 12 11 11 0 0 0-11 11h11z' fill='%23141414'/%3E%3C/svg%3E"><link rel="preload" href="/static/google-sans-flex-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/app.css">
 {% block head %}{% endblock %}
 </head>
-<body>
-<div class="bar-top"><div class="wrap"><a class="wordmark" href="/">Pretest</a></div></div>
-<div class="wrap"><main>{% block body %}{% endblock %}</main></div>
+<body{% if project %} data-tint="{{ project.tint }}"{% endif %} {% block attrs %}{% endblock %}>
+{% block shell %}
+<nav class="rail" aria-label="Tests">
+  <a class="logo" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="#fff" stroke="#141414" stroke-width="1.8"><circle cx="12" cy="7" r="5"/><path d="M2.500 22.500a9.500 9.500 0 0 1 19 0z"/></g><path d="M12 1.100a5.900 5.900 0 0 0 0 11.800A10.400 10.400 0 0 0 1.600 23.400H12z" fill="#141414"/></svg>Pretest Labs</a>
+  <form method="post" action="/new" id="new">{% if project %}<input type="hidden" name="project" value="{{ project.id }}">{% endif %}<button class="btn main wide"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>New test<kbd>N</kbd></button></form>
+  <button class="rail-row quiet" type="button" id="search"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 14.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11zM13 13l3.500 3.500"/></svg><span>Search</span><kbd>⌘K</kbd></button>
+  <a class="rail-row" href="/"{% if examples is defined %} aria-current="page"{% endif %}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 3.500h5v5h-5zM11.500 3.500h5v5h-5zM3.500 11.500h5v5h-5zM11.500 11.500h5v5h-5z"/></svg><span>Projects</span></a>
+  <div class="rail-list">{% for p in projects %}<a class="rail-row" data-tint="{{ p.tint }}" href="/project/{{ p.id }}"{% if project and project.id == p.id and not state and not audience %} aria-current="page"{% endif %}>{% set g = p.groups|first %}{% set one = g and g.people|first %}<i data-face="{{ {"seed": g.seed ~ one.name, "age": one.age, "text": one.look}|tojson|forceescape if one else {"seed": p.id}|tojson|forceescape }}"></i><span>{{ p.name }}</span></a>
+    {% if project and project.id == p.id %}<div class="rail-sub">{% for t in p.tests if loop.index <= 8 or (state and state.slug == t.slug) %}<a class="rail-row" href="/p/{{ t.slug }}"{% if state and state.slug == t.slug %} aria-current="page"{% endif %}><span>{{ t.name }}</span>{% if t.top is not none %}<b>{{ t.top }}</b>{% endif %}</a>{% endfor %}{% if p.tests|length > 8 %}<a class="rail-row" href="/project/{{ p.id }}#tests"><span class="soft">All {{ p.tests|length }} tests</span></a>{% endif %}</div>{% endif %}{% endfor %}
+    <button class="rail-row quiet" type="button" data-open="new-project"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg><span>New project</span></button></div>
+  <a class="rail-row" href="/record"{% if record is defined %} aria-current="page"{% endif %}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 16.500 16.500 3.500M3.500 3.500v13h13M7.500 10.500v.01M11 6.500v.01M13 11.500v.01"/></svg><span>Track record</span></a>
+</nav>
+<main id="main"{% if project %} data-at="{{ project.place }}"{% endif %}>{% block main %}{% endblock %}</main>
+<dialog id="palette" aria-label="Search and commands"><input type="text" placeholder="Search tests and commands" aria-label="Search tests and commands" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="found"><ul id="found" role="listbox"></ul></dialog>
+<dialog id="new-project" class="ask form" aria-labelledby="np-h"><h2 id="np-h">New project</h2><form method="post" action="/projects"><label>What are you building?<input name="name" maxlength="80" required autocomplete="off" placeholder="Mechmate"></label><label>In one line <span class="soft">Optional</span><input name="about" maxlength="200" autocomplete="off" placeholder="Bike repair at your door"></label><div class="end"><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Create project</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="application/json" id="names">{{ names|tojson }}</script>
+<script type="module" src="/static/app.js"></script><script type="module" src="/static/places.js"></script>
+{% endblock %}
 </body>
 </html>
