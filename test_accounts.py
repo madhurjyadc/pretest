@@ -53,7 +53,7 @@ def browser(provider, person=None):
 def every_address(**ids):
     """Every address of the app as (method, url), with these ids filled in."""
     for rule in web.app.url_map.iter_rules():
-        if rule.endpoint not in web.SIGNED_OUT:
+        if rule.endpoint not in web.SIGNED_OUT and not rule.endpoint.startswith("outside."):
             with web.app.test_request_context():
                 url = web.url_for(rule.endpoint, **{name: ids[f"{rule.rule.split('/')[1]}/{name}"] for name in rule.arguments})
             yield from ((method, url, rule) for method in rule.methods - {"HEAD", "OPTIONS"})
@@ -65,7 +65,9 @@ def ids_of(client):
     option = state(client, url)["options"][0]["name"]
     study = post(client, f"/project/{project}/studies", kind="question", text="Tea or coffee?", choices="Tea\nCoffee").json["url"].split("/")[-1]
     slug = url.split("/")[-1]
+    link = post(client, f"{url}/links", kind="result").json["id"]
     return {
+        "links/id_": link, "links/comment": "c1", "join/id_": "0" * 24, "project/member": "m1",
         "project/id_": project, "a/id_": audience, "a/person": "p1", "p/slug": slug, "s/id_": study, "p/name": option,
         "api/slug": slug, "examples/key": "prices",
     }

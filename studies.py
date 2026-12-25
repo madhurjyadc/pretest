@@ -191,7 +191,7 @@ def view(study):
     for id_ in study["audiences"]:
         if found := study["results"].get(id_):
             shown = VIEWS[study["kind"]](study, found)
-            crowds.append(shown | {k: found[k] for k in ("crowd", "why", "people", "asked")} | {"id": id_})
+            crowds.append(shown | {k: found[k] for k in ("crowd", "why", "people", "asked")} | {"id": id_, "real": study.get("real", {}).get(id_)})
     return {k: v for k, v in study.items() if k != "results"} | {"crowds": crowds, "headline": headline(study, crowds)}
 
 

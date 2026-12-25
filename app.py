@@ -24,8 +24,10 @@ from werkzeug.utils import secure_filename
 import accounts
 import capture
 import library
+import links
 import llm
 import odds
+import outside
 import prices
 import project as proj
 import report
@@ -41,6 +43,7 @@ app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
 app.jinja_env.globals["SCALES"] = studies.SCALES
 app.jinja_env.globals["kept"] = "A copy stays on this computer, in projects/.trash."
 app.jinja_env.filters |= report.FILTERS
+app.register_blueprint(outside.pages)
 runs = {}
 
 UNTITLED = "Untitled test"
@@ -99,7 +102,7 @@ def know_who():
         return None
     key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() if request.path.startswith("/api/") else ""
     g.account = accounts.by_key(key) if key else accounts.account(session.get("account"))
-    if g.account or request.endpoint in SIGNED_OUT:
+    if g.account or request.endpoint in SIGNED_OUT or request.blueprint == "outside":
         return None
     if "text/html" in request.headers.get("Accept", "") and not request.path.startswith("/api/"):
         return redirect(url_for("sign_in", next=request.full_path.rstrip("?") if request.method == "GET" else "/"), 303)
@@ -111,7 +114,16 @@ def me():
 
 
 def mine(project):
-    return bool(project) and (not accounts.ready or (me() is not None and project.get("owner") == me()))
+    """Theirs to work in: they own it, or its owner invited them."""
+    return bool(project) and (not accounts.ready or (me() is not None and me() in [project.get("owner"), *project.get("members", [])]))
+
+
+def owned(id_):
+    """A project of theirs that they may also delete and share. A member is told why not."""
+    project = a_project(id_)
+    if accounts.ready and project.get("owner") != me():
+        abort(400, "Only the person who made this project can do that.")
+    return project
 
 
 def my_projects():
@@ -252,6 +264,7 @@ def state(slug):
         "crowds": crowds,
         "run": {"state": "idle"} | {k: v for k, v in runs.get(slug, {}).items() if k != "stop"},
         "room": proj.MAX_OPTIONS - len(crowds[0]["options"]),
+        "links": links_about(f"test/{slug}"),
     }
 
 
@@ -448,7 +461,9 @@ def open_example(key):
 
 @app.get("/project/<id_>")
 def show_project(id_):
-    return render_template("project.html", project=one_project(id_), like=like_last(id_))
+    project = one_project(id_)
+    invited = next((link_view(x) for x in links.every(kind="join", project=id_) if x["on"]), None)
+    return render_template("project.html", project=project, like=like_last(id_), team=team(project), invited=invited, me=me())
 
 
 @app.post("/project/<id_>")
@@ -466,7 +481,7 @@ def edit_project(id_):
 
 @app.post("/project/<id_>/delete")
 def delete_project(id_):
-    a_project(id_)
+    owned(id_)
     if any(is_running(s) for s in library.tests(id_)):
         abort(400, "A test in this project is still running. Stop it first.")
     library.trash_project(id_)
@@ -791,7 +806,7 @@ def start_study(id_):
 
 def study_state(id_):
     study = a_study(id_)
-    return studies.view(study) | {"run": {"state": "idle"} | {k: v for k, v in runs.get(study_key(id_), {}).items() if k != "stop"}}
+    return studies.view(study) | {"links": links_about(f"study/{id_}"), "run": {"state": "idle"} | {k: v for k, v in runs.get(study_key(id_), {}).items() if k != "stop"}}
 
 
 def amount(field, needed=True):
@@ -909,7 +924,7 @@ def edit_study(id_):
     fields = study_fields()
     if fields["kind"] != study["kind"]:
         abort(400, "Start a new one for that.")
-    library.save_study(id_, results={}, **fields)
+    library.save_study(id_, results={}, real={}, **fields)
     start_study(id_)
     return jsonify(study_state(id_))
 
@@ -918,7 +933,7 @@ def edit_study(id_):
 def copy_study(id_):
     """The same question again, ready to change."""
     study = a_study(id_)
-    kept = {k: v for k, v in study.items() if k not in ("id", "name", "made", "project", "results")}
+    kept = {k: v for k, v in study.items() if k not in ("id", "name", "made", "project", "results", "real")}
     return jsonify(url=f"/s/{library.create_study(study['project'], study['name'], **kept)['id']}")
 
 
@@ -949,6 +964,104 @@ def delete_study(id_):
     project = idle_study(id_)["project"]
     library.trash_study(id_)
     return redirect(url_for("show_project", id_=project), 303)
+
+
+# ---------- Links for other people ----------
+def links_about(about):
+    """[{id, kind, audience, url, on, ...}] of the links to one test or study, for whoever may change them."""
+    return [link_view(link) for link in links.every(about=about)]
+
+
+def link_view(link):
+    page = {"vote": "outside.vote", "result": "outside.result", "join": "join"}[link["kind"]]
+    shown = {k: link[k] for k in ("id", "kind", "audience", "on")} | {k: link.get(k, "") for k in ("hello", "thanks", "quiet")}
+    return shown | {"url": url_for(page, id_=link["id"], _external=True), "comments": [c | {"at": day(c["at"])} for c in link.get("comments", [])]}
+
+
+def a_link(id_):
+    link = links.find(id_) or abort(404)
+    a_project(link["project"])
+    return link
+
+
+@app.post("/p/<slug>/links")
+def link_test(slug):
+    path = project_dir(slug)
+    audience = crowd_in(path)["id"] if request.form.get("kind") == "vote" else None
+    if audience and not proj.screenshots(path):
+        abort(400, "Add a version first.")
+    return new_link(proj.read_json(path / "brief.json", {})["project"], f"test/{path.name}", audience)
+
+
+@app.post("/s/<id_>/links")
+def link_study(id_):
+    study = a_study(id_)
+    asked = request.form.get("audience")
+    audience = (asked if asked in study["audiences"] else study["audiences"][0]) if request.form.get("kind") == "vote" else None
+    return new_link(study["project"], f"study/{id_}", audience)
+
+
+def new_link(project, about, audience):
+    kind = request.form.get("kind")
+    if kind not in ("vote", "result"):
+        abort(400, "Pick what the link is for.")
+    return jsonify(link_view(links.make(kind, project, about, audience)))
+
+
+@app.post("/links/<id_>")
+def change_link(id_):
+    """on and quiet are 1 or 0. hello and thanks are what the page says before and after an answer."""
+    a_link(id_)
+    flags = {k: request.form[k] == "1" for k in ("on", "quiet") if k in request.form}
+    words = {k: text(k, 300) for k in ("hello", "thanks") if k in request.form}
+    return jsonify(link_view(links.change(id_, **flags, **words)))
+
+
+@app.post("/links/<id_>/comments/<comment>/delete")
+def delete_comment(id_, comment):
+    a_link(id_)
+    return jsonify(link_view(links.forget_comment(id_, comment)))
+
+
+# ---------- Working together ----------
+@app.post("/project/<id_>/invite")
+def invite(id_):
+    owned(id_)
+    if not accounts.ready:
+        abort(400, "People need to sign in before they can join. Set up sign-in first.")
+    return jsonify(link_view(links.make("join", id_)))
+
+
+@app.get("/join/<id_>")
+def join(id_):
+    project = library.project((links.live(id_, "join") or abort(404))["project"])
+    if mine(project):
+        return redirect(url_for("show_project", id_=project["id"]), 303)
+    host = (accounts.account(project["owner"]) or {"name": "Someone"})["name"]
+    return render_template("join.html", project=project, host=host, look={"tint": project["tint"], "place": library.place(project)}, brand={})
+
+
+@app.post("/join/<id_>")
+def accept(id_):
+    project = library.project((links.live(id_, "join") or abort(404))["project"])
+    if not mine(project):
+        library.save_project(project["id"], members=[*project.get("members", []), me()])
+    return redirect(url_for("show_project", id_=project["id"]), 303)
+
+
+@app.post("/project/<id_>/members/<member>/remove")
+def remove_member(id_, member):
+    """The owner can remove anyone. Everyone can leave."""
+    project = a_project(id_) if member == me() else owned(id_)
+    library.save_project(id_, members=[m for m in project.get("members", []) if m != member])
+    return jsonify(url="/" if member == me() else f"/project/{id_}")
+
+
+def team(project):
+    """[{id, name, email, owner}] of everyone in a project, the owner first."""
+    ids = [project.get("owner"), *project.get("members", [])]
+    known = {a["id"]: a for a in accounts.everyone()} if accounts.ready else {}
+    return [{"id": i, "name": known[i]["name"], "email": known[i]["email"], "owner": i == project.get("owner")} for i in ids if i in known]
 
 
 @app.get("/record")
