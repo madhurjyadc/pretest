@@ -1,109 +1,24 @@
 {% extends "base.html" %}
-{% from "results.html" import tile, quotes %}
-{% block title %}{{ brief.name }} · Pretest{% endblock %}
-{% block head %}<style>
-  .tile .x { position:absolute; top:8px; right:8px; width:28px; height:28px; padding:0; border-radius:50%; background:rgba(255,255,255,.92); font-size:16px; opacity:0; }
-  .tile:hover .x, .tile:focus-within .x { opacity:1; }
-  @media (hover:none) { .tile .x { opacity:1; } }
-  .add { border:1.5px dashed var(--control); border-radius:12px; min-height:200px; display:grid; place-items:center; text-align:center; color:var(--muted); background:transparent; height:auto; font-weight:400; padding:16px; }
-  .add:hover { background:var(--surface); color:var(--text); } .add b { font-size:24px; font-weight:400; }
-  body.drag .add { border-color:var(--chart-3); color:var(--text); background:var(--surface); }
-  body.drag::after { content:""; position:fixed; inset:8px; border:2px dashed var(--chart-3); border-radius:8px; pointer-events:none; }
-  .people { background:var(--surface); border-radius:12px; }
-  .person { border-top:1px solid var(--rule); } .person:first-child { border-top:0; }
-  .person summary { display:flex; align-items:center; gap:12px; padding:14px 20px; cursor:pointer; list-style:none; flex-wrap:wrap; }
-  .person summary::-webkit-details-marker { display:none; }
-  .person summary:hover { background:#fafafa; }
-  .av { width:32px; height:32px; border-radius:50%; background:var(--raised); display:grid; place-items:center; font-size:12px; font-weight:500; flex:none; }
-  .pname { font-weight:500; } .pocc { flex:1; min-width:120px; }
-  .pill { background:var(--raised); color:#3d3d3d; border-radius:999px; padding:0 8px; font-size:12px; line-height:20px; }
-  .notes { padding:0 16px 16px 60px; margin:0; max-width:760px; }
-  dialog { border:1px solid var(--border); border-radius:8px; padding:0 var(--pad) var(--pad); width:min(520px, calc(100vw - 32px)); box-shadow:0 8px 32px rgba(0,0,0,.12); }
-  dialog::backdrop { background:rgba(0,0,0,.3); }
-  dialog.wide { width:min(720px, calc(100vw - 32px)); } dialog textarea { min-height:360px; font:12px/1.5 Geist, system-ui, sans-serif; }
-  dialog h2 { padding:var(--pad) 0 0; } dialog .actions { margin-top:24px; justify-content:flex-end; }
-  .link { background:none; height:auto; padding:0; color:var(--muted); font-weight:400; } .link:hover { background:none; color:var(--text); }
-  form.inline { display:inline; }
-</style>{% endblock %}
-{% block body %}
-<div>
-  <div class="head">
-    <div><h1>{{ brief.name }}</h1><p class="muted">{{ brief.audience }}</p></div>
-    <div class="actions">
-      <button type="button" data-open="edit">Edit</button>
-      <form method="post" action="/p/{{ slug }}/run" class="inline"><button class="primary num" id="run" {{ 'disabled' if running or not personas or not images else '' }} {% if not personas or not images %}title="Add images and people first"{% endif %}>{% if running %}{{ status.done }} / {{ status.total }}{% else %}Run{% endif %}</button></form>
-    </div>
-  </div>
-  {% if error or status.error %}<p class="error" id="err">{{ error or status.error }}</p>{% endif %}
+{% from "bits.html" import room, new_audience %}
+{% block title %}{{ project.name }} · Pretest Labs{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/project.css">{% endblock %}
+{% block main %}<div class="page">
+<header class="bar-top"><div class="who"><h1>{{ project.name }}</h1>{% if project.about %}<p class="soft">{{ project.about }}</p>{% endif %}</div><div>{% if project.groups %}<button class="btn" type="button" data-open="new-audience">Add audience</button>{% endif %}<button class="btn" type="button" data-open="edit-project">Edit</button></div></header>
+{% if project.groups %}<section class="hero"><div class="scene" data-place="{{ project.place }}"></div>{% call room(project.groups) %}<form id="show" class="show"><textarea name="words" rows="1" aria-label="What to show them, one version per line" placeholder="What should they look at?"></textarea><ul id="pictures"></ul><div><button class="btn" type="button" id="pick"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 4.500h13v11h-13zM3.500 13l4-4 3.500 3.500 2-2 3.500 3.500"/></svg>Picture</button><span class="soft">Headlines, prices, names or links. One version per line.</span><button class="btn main" id="ask">Continue</button></div></form><input type="file" id="file" accept="image/png,image/jpeg,image/webp" multiple hidden>{% endcall %}</section>
+{% else %}<div class="none" data-place="{{ project.place }}"><div class="note"><h2>Who is this for?</h2><p class="soft">Describe the people you’re building for once. Then show them anything, as often as you like.</p><button class="btn main" type="button" data-open="new-audience">Add your first audience</button></div><canvas data-share="" data-seed="{{ project.id }}" data-count="12" aria-hidden="true"></canvas></div>{% endif %}
+{% if project.tests %}<section class="part" id="tests"><h2>Tests</h2><div class="sheets tests">{% for t in project.tests %}<a class="test" href="/p/{{ t.slug }}"{% if t.running %} data-live{% endif %}><div class="art" data-place="{{ project.place }}" data-crop="{{ t.slug }}"><canvas data-share="{{ "" if t.top is none else t.top }}" data-seed="{{ t.seed }}" aria-hidden="true"></canvas></div><div class="label"><div><b>{{ t.name }}</b><p>{{ t.text }}</p></div>{% if t.top is not none %}<strong>{{ t.top }}</strong>{% endif %}</div></a>{% endfor %}</div></section>{% endif %}
+{% set points = (project.learned or {}).get("points", []) %}{% set ns = namespace(n=0) %}{% set next %}
+{% for t in project.tests if t.top is none and not t.running and ns.n < 3 %}<li><a href="/p/{{ t.slug }}">Run “{{ t.name|short(44) }}”</a></li>{% set ns.n = ns.n + 1 %}{% endfor %}
+{% for t in project.tests if t.waiting and t.winner and ns.n < 3 %}<li><a href="/p/{{ t.slug }}#real">Add what really happened<span class="soft">If you shipped “{{ t.winner|short(40) }}”</span></a></li>{% set ns.n = ns.n + 1 %}{% endfor %}
+{% for t in project.tests if t.next and ns.n < 3 %}{% if loop.first %}<li><a href="/p/{{ t.slug }}">{{ t.next }}<span class="soft">From “{{ t.name|short(40) }}”</span></a></li>{% set ns.n = ns.n + 1 %}{% endif %}{% endfor %}
+{% for g in project.groups if not g.facts and ns.n < 3 %}<li><a href="/a/{{ g.id }}">Add what you really know<span class="soft">About {{ g.name|short(40) }}</span></a></li>{% set ns.n = ns.n + 1 %}{% endfor %}{% endset %}
+{% if project.tests %}<div class="part halves"><section><h2>Do next</h2><ul class="rows">{{ next }}</ul></section>
+<section><h2>What you’ve learned</h2>{% if points %}<ul class="rows">{% for x in points %}<li><p>{{ x.point }}</p></li>{% endfor %}</ul><p class="soft fine">Drawn from forecasts, so check the big ones against real results.</p>{% else %}<p class="soft fine">When two or more tests point the same way, it shows up here.</p>{% endif %}</section></div>{% endif %}
 </div>
-
-<section id="drop">
-  <div class="tiles">
-    {% for img in images %}{% call tile(img.name, img.url, img.result, loop.index) %}
-      <form method="post" action="/p/{{ slug }}/delete/{{ img.name }}"><button class="x" aria-label="Remove image">×</button></form>
-    {% endcall %}{% endfor %}
-    <button type="button" class="add" id="add"><span><b>+</b><br>Add image</span></button>
-  </div>
-  <input type="file" id="file" accept=".png,.jpg,.jpeg" multiple hidden>
-</section>
-
-<section>
-  <div class="section-head"><h2>People <span class="muted num">{{ personas|length }}</span></h2>
-    <div class="actions">
-      {% if personas %}<button type="button" class="link" data-open="people">Edit JSON</button>{% endif %}
-      <form method="post" action="/p/{{ slug }}/personas/generate" class="inline"><button {{ 'disabled' if running }}>{{ 'Regenerate' if personas else 'Generate' }}</button></form>
-    </div>
-  </div>
-  {% if personas %}<div class="people">{% for p in personas %}
-    <details class="person"><summary>
-      <span class="av">{{ (p.name.split()|map('first')|join(''))[:2] }}</span>
-      <span class="pname">{{ p.name }}</span><span class="muted num">{{ p.age }}</span><span class="muted pocc">{{ p.occupation }}</span>
-    </summary><p class="notes muted">{{ p.budget_note }} {{ p.traits }}</p></details>{% endfor %}
-  </div>{% endif %}
-</section>
-
-{% if rows %}<section><h2 class="section-head">What they said</h2>{{ quotes(rows) }}</section>{% endif %}
-
-<dialog id="edit"><h2>Edit</h2>
-  <form method="post" action="/p/{{ slug }}/brief">{% include "brief_fields.html" %}
-    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div></form>
-</dialog>
-<dialog id="people" class="wide"><h2>People</h2>
-  <form method="post" action="/p/{{ slug }}/personas"><textarea name="personas" aria-label="People as JSON">{{ personas_json }}</textarea>
-    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Save</button></div></form>
-</dialog>
-
-<script>
-const slug = {{ slug|tojson }};
-document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => document.getElementById(b.dataset.open).showModal());
-document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
-
-async function upload(files) {
-  const images = [...files].filter(f => f.type.startsWith("image/"));
-  if (!images.length) return;
-  const data = new FormData();
-  // Pasted blobs are all named image.png and would overwrite each other.
-  images.forEach((f, i) => data.append("files", f, f.name === "image.png" || !f.name ? `paste-${Date.now()}-${i}.png` : f.name));
-  await fetch(`/p/${slug}/upload`, { method: "POST", body: data });
-  location.reload();
-}
-const picker = document.getElementById("file");
-document.getElementById("add").onclick = () => picker.click();
-picker.onchange = () => upload(picker.files);
-addEventListener("paste", e => { if (!e.target.closest("input, textarea")) upload(e.clipboardData.files); });
-let depth = 0;
-const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; document.body.classList.add("drag"); } });
-addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) { depth = 0; document.body.classList.remove("drag"); } });
-addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
-addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; document.body.classList.remove("drag"); upload(e.dataTransfer.files); });
-
-{% if running %}
-(async function poll() {
-  const s = await (await fetch(`/p/${slug}/status`)).json();
-  if (s.state === "running") { document.getElementById("run").textContent = `${s.done} / ${s.total}`; setTimeout(poll, 3000); }
-  else location.reload();
-})();
-{% endif %}
-</script>
-{% endblock %}
+{{ new_audience(project.id) }}
+<dialog id="edit-project" class="ask form" aria-labelledby="ep-h"><h2 id="ep-h">Edit project</h2><form id="project-form"><label>Name<input name="name" maxlength="80" required autocomplete="off" value="{{ project.name }}"></label><label>In one line <span class="soft">Optional</span><input name="about" maxlength="200" autocomplete="off" value="{{ project.about }}"></label><fieldset class="places"><legend>Place</legend>{% for x in PLACES %}<label data-place="{{ x }}" title="{{ x|capitalize }}"><input type="radio" name="place" value="{{ x }}" aria-label="{{ x|capitalize }}"{% if x == project.place %} checked{% endif %}></label>{% endfor %}</fieldset><fieldset class="tints"><legend>Colour</legend>{% for t in TINTS %}<label data-tint="{{ t }}"><input type="radio" name="tint" value="{{ t }}" aria-label="{{ t }}"{% if t == project.tint %} checked{% endif %}></label>{% endfor %}</fieldset><div class="end"><button class="btn" type="button" data-open="gone" style="margin-right:auto">Delete</button><button class="btn" type="button" data-close>Cancel</button><button class="btn main">Save</button></div></form></dialog>
+<dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete {{ project.name }}?</h2><p>Its {{ project.tests|length }} test{{ "" if project.tests|length == 1 else "s" }} and {{ project.groups|length }} audience{{ "" if project.groups|length == 1 else "s" }} go too. A copy stays on this computer, in projects/.trash.</p><form method="post" action="/project/{{ project.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>
+{% if project.groups %}<dialog id="code-box" class="ask" aria-labelledby="code-h"><h2 id="code-h">Run a test from your code</h2><p>Paste this in a terminal on this computer while Pretest is open. It answers with a link, and the result follows in about a minute.</p><pre id="code">curl {{ request.host_url }}api/tests \
+  -H "Content-Type: application/json" \
+  -d '{"audience": "{{ project.groups[0].id }}", "action": "click", "options": ["First version", "Second version"]}'</pre><form><button class="btn" type="button" data-close>Close</button><button class="btn main" type="button" id="copy-code">Copy</button></form></dialog>{% endif %}
+<script type="module" src="/static/room.js"></script><script type="module" src="/static/project.js"></script>{% endblock %}
