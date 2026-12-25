@@ -3,7 +3,8 @@
 Synthetic-user testing via Semantic Similarity Rating (arXiv 2510.08338). $0 budget: Gemini free tier only.
 
 - Run the UI: `.venv/bin/python app.py` → http://127.0.0.1:5050
-- Packages live in `.venv`; signing in needs `authlib` (`.venv/bin/pip install "authlib>=1.10,<2"`)
+- Packages live in `.venv` (`.venv/bin/pip install -r requirements.txt`, plus pytest and ruff)
+- Run it for other people: `.venv/bin/python serve.py` or the `Dockerfile`, with the settings in `.env.example`. One process, one disk
 - Check after every edit: `./check.sh` (ruff + pytest)
 - Re-run a project from the CLI: `.venv/bin/python run_experiment.py projects/<name>`
 
@@ -15,6 +16,13 @@ Walls between files (keep them):
 - `library.py` owns projects and audiences (`projects/.library/`) and which tests belong to them. A run copies each audience into the test (`crowds.json`), so editing an audience never changes a finished result.
 - `accounts.py` owns signing in and the accounts. It is the only file that talks to Google or GitHub.
 - `capture.py` takes a picture of a live page with the installed Chrome.
+- `prices.py` is pure math: the price ladder, the fitted curve and the best price. Tests in `test_prices.py`.
+- `sheets.py` is pure too: CSV out (formulas made harmless) and analytics exports in.
+- `studies.py` runs questions, headline tests and price searches. `library.py` stores them in `.library/studies/`.
+- `links.py` owns the links for voting, sharing and joining. `outside.py` holds every page that opens without an account; nothing else may be open.
+- `connections.py` is the only file that messages Slack, Discord or Zapier, and only those hosts.
+- `prefs.py` is what one person likes (looks, order, starting values). What a team sees the same way (colour, place, `sure`, `brand`, `news`) is on the project.
+- `spending.py` counts what the paid API costs and stops at the monthly limits. `hosting.py` is everything that differs online.
 - `report.py` reads results only and never calls the API.
 - `app.py` only passes things between the pages and these files.
 
@@ -43,3 +51,9 @@ Tried and dropped, so do not try again without a new reason: a second AI model a
 The ten interviewed people split the way the forecast does: `ssr.minds_to_change` picks who is asked again, because simulated people say no about 17 points too often. Real results typed into a project are shown to its later forecasts for the same audience and action (never an option's own). `benchmark_past.py` measures that: 11.2 to 9.9 points off on 40 practice options, likely gain between -0.4 and 2.8, so promising and not proven.
 
 Code can run a test: `POST /api/tests`, then `GET /api/tests/<id>` (the project page shows the command).
+
+Questions, headlines and prices: a study belongs to a project and is shown at `/s/<id>` (`study.html`, `study.js`). Prices were checked on real groceries: the picked price earned 91% of the best possible on 8 unseen products (worst 62%). Headlines learn from `known_headlines.json` (Upworthy Research Archive, CC BY 4.0, credited on the page): right 90.5% on 300 unseen tests with one clear winner. Questions: the likely range held the real number 88% of the time on unseen studies. Say these limits where the result is shown.
+
+Who may ask the crowd: without `ANTHROPIC_API_KEY` it runs on the owner's own Claude plan, so `spender()` in `app.py` lets only the first account ask. With a key everyone may, up to `PRETEST_LIMIT_PERSON` and `PRETEST_LIMIT_TOTAL` dollars a month. All accuracy numbers were measured through the CLI; run `benchmark_share.py practice` again after switching to the key.
+
+Looks: every colour, corner and text size in the CSS goes through the variables at the top of `app.css`, because people can change them (`data-theme`, `data-accent`, `data-size` ... on `<html>`). Use `var(--sheet)`, `var(--ink)`, `calc(14px*var(--z))`, `calc(8px*var(--r))`, never a fixed white or black. Places (`[data-place]`) stay light in the dark. Inline scripts need `nonce="{{ nonce() }}"`.
