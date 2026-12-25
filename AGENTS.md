@@ -23,6 +23,7 @@ Walls between files (keep them):
 - `connections.py` is the only file that messages Slack, Discord or Zapier, and only those hosts.
 - `prefs.py` is what one person likes (looks, order, starting values). What a team sees the same way (colour, place, `sure`, `brand`, `news`) is on the project.
 - `spending.py` counts what the paid API costs and stops at the monthly limits. `hosting.py` is everything that differs online.
+- `files.py` hands out `static/`: compressed, and at an address with a fingerprint so browsers keep it. In templates write `{{ static }}/app.css`; between scripts import `./people.js`. Never a bare `/static/`.
 - `report.py` reads results only and never calls the API.
 - `app.py` only passes things between the pages and these files.
 
@@ -57,3 +58,5 @@ Questions, headlines and prices: a study belongs to a project and is shown at `/
 Who may ask the crowd: without `ANTHROPIC_API_KEY` it runs on the owner's own Claude plan, so `spender()` in `app.py` lets only the first account ask. With a key everyone may, up to `PRETEST_LIMIT_PERSON` and `PRETEST_LIMIT_TOTAL` dollars a month. All accuracy numbers were measured through the CLI; run `benchmark_share.py practice` again after switching to the key.
 
 Looks: every colour, corner and text size in the CSS goes through the variables at the top of `app.css`, because people can change them (`data-theme`, `data-accent`, `data-size` ... on `<html>`). Use `var(--sheet)`, `var(--ink)`, `calc(14px*var(--z))`, `calc(8px*var(--r))`, never a fixed white or black. Places (`[data-place]`) stay light in the dark. Inline scripts need `nonce="{{ nonce() }}"`.
+
+Speed: lists come from `remembered` in `app.py`, which keeps what a test said until one of its files, its people or its project changes; do not change what it returns. Pages are fetched while you point at a link (`#ahead` in `base.html`; fetching beat preparing the whole page, about 100 ms against 80 to 270). Anything that posts must go through `post` in `app.js`, because it drops pages fetched before the change. `static/moves.js` runs before the first picture: it paints the places and opens a clicked card into the room of the next page.
