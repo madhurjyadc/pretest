@@ -239,6 +239,16 @@ def known_crowds():
     return proj.read_json(KNOWN_CROWDS, {})
 
 
+def everyday():
+    """Nine ordinary products at a price, cheap and dear ones: what a tested thing stands next to.
+
+    Their real answers are left out, so nothing about real crowds reaches the forecast.
+    """
+    things = [what for what, _ in known_crowds()["groceries"]["results"]]
+    names = list(dict.fromkeys(what.rsplit(": $", 1)[0] for what in things))
+    return [[what for what in things if what.startswith(f"{name}: $")][i % 4] for i, name in enumerate(names[:: len(names) // 9][:9])]
+
+
 def freeze(test, past=(), alike=None):
     """Copy the audiences as they are now into the test, with the real results known so far.
 
