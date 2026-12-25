@@ -15,19 +15,20 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-PROJECTS_DIR = Path(__file__).parent / "projects"
+PROJECTS_DIR = Path(os.environ.get("PRETEST_DATA") or Path(__file__).parent / "projects")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MAX_OPTIONS = 6
 ENOUGH = 50  # real visitors before a result counts
 CARD_FONTS = [
     f"/System/Library/Fonts/{name}"
     for name in ("HelveticaNeue.ttc", "Kohinoor.ttc", "KohinoorBangla.ttc", "Supplemental/Arial Unicode.ttf")
-]
+] + [f"/usr/share/fonts/truetype/noto/NotoSans{script}-Regular.ttf" for script in ("", "Devanagari", "Bengali")]  # on a Linux server
 BUDGETS = ["tight", "moderate", "comfortable"]
 SKEPTICISM = ["low", "medium", "high"]
 
@@ -52,8 +53,8 @@ def short_name(text, length=34):
 
 
 def write_json(path, data):
-    """Write to a temp file, then rename: a crash never leaves half-written JSON."""
-    tmp = path.with_suffix(".tmp")
+    """Write to a temp file, then rename: a crash never leaves half-written JSON. Each writer has a file of its own."""
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data, indent=2))
     os.replace(tmp, path)
 

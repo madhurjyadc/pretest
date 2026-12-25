@@ -76,10 +76,10 @@ def test_what_is_missing_is_said_in_words(client):  # noqa: F811
 
 def test_a_garbled_answer_can_be_tried_again(client, monkeypatch):  # noqa: F811
     good = client.crowd.forecast
-    monkeypatch.setattr(studies.exp, "make_forecaster", lambda: lambda *_: "no idea")
+    monkeypatch.setattr(studies.exp, "make_forecaster", lambda *_: lambda *_: "no idea")
     now = ask(client, **ASK)
     assert now["run"]["state"] == "error" and now["crowds"] == []
-    monkeypatch.setattr(studies.exp, "make_forecaster", lambda: good)
+    monkeypatch.setattr(studies.exp, "make_forecaster", lambda *_: good)
     post(client, f"/s/{now['id']}/run")
     assert client.get(f"/s/{now['id']}/state").json["crowds"][0]["in_100"] == [50, 25, 25]
 

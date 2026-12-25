@@ -73,9 +73,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(proj, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(web, "runs", {})
     monkeypatch.setattr(accounts, "ready", [])  # whatever .env says
-    monkeypatch.setattr(exp, "make_asker", lambda: crowd)
-    monkeypatch.setattr(exp, "make_writer", lambda: crowd)
-    monkeypatch.setattr(exp, "make_forecaster", lambda: crowd.forecast)
+    monkeypatch.setattr(exp, "make_asker", lambda *_: crowd)
+    monkeypatch.setattr(exp, "make_writer", lambda *_: crowd)
+    monkeypatch.setattr(exp, "make_forecaster", lambda *_: crowd.forecast)
     client = web.app.test_client()
     client.crowd = crowd
     return client
@@ -447,7 +447,7 @@ def test_running_out_of_usage_is_explained(client, monkeypatch):
     def limited(*_):
         raise llm.QuotaExhausted("resets 1:30am")
 
-    monkeypatch.setattr(exp, "make_forecaster", lambda: limited)
+    monkeypatch.setattr(exp, "make_forecaster", lambda *_: limited)
     assert "resets 1:30am" in state(client, new_test(client, "Tea"))["run"]["error"]
 
 

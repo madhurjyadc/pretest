@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 
+import anthropic
 import numpy as np
 from google import genai
 from google.genai import errors, types
@@ -23,6 +24,7 @@ USUALLY = {
     "click": "click on this kind of thing",
     "say yes": "say yes to this kind of thing",
 }
+PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-haiku-5-5": (0.1, 0.5)}  # dollars for a million tokens in, out
 RETRYABLE = {429, 500, 503}
 MAX_ATTEMPTS = 6
 
@@ -442,6 +444,43 @@ class ClaudeCode:
                 raise QuotaExhausted(text)
             raise RuntimeError(f"claude CLI error: {text[:300]}")
         return (result.get("result") or "").strip()
+
+
+class ClaudeAPI:
+    """Answers through Claude's paid API, for when other people use Pretest too.
+
+    check() runs before every call and may refuse it; note(dollars) hears what a call cost.
+    """
+
+    def __init__(self, model, effort, check, note):
+        self.client = anthropic.Anthropic(max_retries=4, timeout=300)
+        self.model, self.effort, self.check, self.note = model, effort, check, note
+
+    def ask(self, system, prompt, image=None, mime=None, temperature=0.5):
+        self.check()
+        content = [{"type": "text", "text": prompt}]
+        if image is not None:
+            content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(image).decode()}})
+        # When Opus declines something harmless, Anthropic tries another model of its choice. Haiku has no such model.
+        spare = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if "opus" in self.model else {}
+        try:
+            answer = self.client.beta.messages.create(
+                model=self.model, max_tokens=16_000, system=system, messages=[{"role": "user", "content": content}],
+                output_config={"effort": self.effort}, **spare,
+            )
+        except anthropic.RateLimitError as e:
+            raise QuotaExhausted("too many questions at once, try again in a minute") from e
+        except anthropic.APIStatusError as e:
+            if "credit balance" in str(e):
+                raise QuotaExhausted("the Claude account has no credit left") from e
+            raise RuntimeError(f"Claude answered with an error ({e.status_code})") from e
+        except anthropic.APIConnectionError as e:
+            raise RuntimeError("Claude could not be reached") from e
+        fresh, out = PRICES[self.model]
+        self.note((answer.usage.input_tokens * fresh + answer.usage.output_tokens * out) / 1e6)
+        if answer.stop_reason == "refusal":
+            raise RuntimeError("Claude declined to answer this one")
+        return "".join(block.text for block in answer.content if block.type == "text").strip()
 
 
 class Gemini:

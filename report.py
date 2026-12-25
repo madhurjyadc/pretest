@@ -84,7 +84,7 @@ def _share(in_100):
     return min(max(in_100, 0.5), 99.5) / 100
 
 
-def verdict(rows):
+def verdict(rows, sure=CLEAR):
     """{"kind": "one" | "clear" | "close", "lead": points, "chance": wins in 100 launches}, or None without a forecast."""
     known = sorted((r["in_100"] for r in rows if r["in_100"] is not None), reverse=True)
     if not known:
@@ -93,7 +93,7 @@ def verdict(rows):
         return {"kind": "one", "lead": None, "chance": None}
     chance = min(99, round(100 * odds.chances([_share(n) for n in known])[0]))  # never promise 100
     lead = known[0] - known[1]
-    return {"kind": "clear" if chance >= CLEAR and lead >= MIN_LEAD else "close", "lead": lead, "chance": chance}
+    return {"kind": "clear" if chance >= sure and lead >= MIN_LEAD else "close", "lead": lead, "chance": chance}
 
 
 def real_check(rows):
@@ -172,17 +172,17 @@ def track_record(slugs=None):
 
 def sections(project_dir, picture):
     """What the shareable report shows: one section per audience. picture(name) gives an image address."""
-    found = []
+    found, sure = [], library.sure(proj.read_json(project_dir / "brief.json", {}).get("project", ""))
     for crowd in library.crowds(project_dir):
         rows = [row | {"src": picture(row["name"])} for row in summarize(project_dir, crowd)]
-        found.append({"crowd": crowd, "rows": rows, "verdict": verdict(rows)})
+        found.append({"crowd": crowd, "rows": rows, "verdict": verdict(rows, sure)})
     return found
 
 
-def build_html(project_dir):
+def build_html(project_dir, nonce=""):
     brief = proj.read_json(project_dir / "brief.json", {})
     parts = sections(project_dir, lambda name: thumbnail_uri(project_dir / "samples" / name))
-    return TEMPLATES.get_template("report.html").render(brief=brief, sections=parts)
+    return TEMPLATES.get_template("report.html").render(brief=brief, sections=parts, nonce=nonce)
 
 
 if __name__ == "__main__":

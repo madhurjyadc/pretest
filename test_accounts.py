@@ -33,9 +33,9 @@ def provider(tmp_path, monkeypatch):
     fake, crowd = FakeProvider(), FakeCrowd()
     monkeypatch.setattr(proj, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(web, "runs", {})
-    monkeypatch.setattr(exp, "make_asker", lambda: crowd)
-    monkeypatch.setattr(exp, "make_writer", lambda: crowd)
-    monkeypatch.setattr(exp, "make_forecaster", lambda: crowd.forecast)
+    monkeypatch.setattr(exp, "make_asker", lambda *_: crowd)
+    monkeypatch.setattr(exp, "make_writer", lambda *_: crowd)
+    monkeypatch.setattr(exp, "make_forecaster", lambda *_: crowd.forecast)
     monkeypatch.setattr(accounts, "ready", ["google", "github"])
     monkeypatch.setattr(accounts.oauth, "create_client", lambda _: fake)
     monkeypatch.setattr(accounts, "who", lambda _, token: token)
@@ -69,7 +69,7 @@ def ids_of(client):
     return {
         "links/id_": link, "links/comment": "c1", "join/id_": "0" * 24, "project/member": "m1",
         "project/id_": project, "a/id_": audience, "a/person": "p1", "p/slug": slug, "s/id_": study, "p/name": option,
-        "api/slug": slug, "examples/key": "prices",
+        "api/slug": slug, "api/id_": study, "examples/key": "prices",
     }
 
 

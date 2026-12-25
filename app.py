@@ -1,7 +1,12 @@
 """Pretest web app. Run: .venv/bin/python app.py, then open http://127.0.0.1:5050"""
 
+import io
+import json
 import re
+import tempfile
 import threading
+import time
+import zipfile
 from datetime import date
 
 import requests
@@ -14,6 +19,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -23,28 +29,38 @@ from werkzeug.utils import secure_filename
 
 import accounts
 import capture
+import connections
+import hosting
 import library
+import limits
 import links
 import llm
 import odds
 import outside
+import prefs
 import prices
 import project as proj
 import report
 import run_experiment as exp
+import sheets
+import spending
 import studies
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 app.jinja_env.globals["TINTS"] = library.TINTS
 accounts.set_up(app)
+hosting.set_up(app)
 app.jinja_env.globals["PLACES"] = library.PLACES
 app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
 app.jinja_env.globals["SCALES"] = studies.SCALES
-app.jinja_env.globals["kept"] = "A copy stays on this computer, in projects/.trash."
+KEPT = "This can’t be undone." if hosting.address() else "A copy stays on this computer, in projects/.trash."
+app.jinja_env.globals["kept"] = KEPT
 app.jinja_env.filters |= report.FILTERS
 app.register_blueprint(outside.pages)
-runs = {}
+going = threading.Lock()
+runs = {}  # {test or study: {state, done, total, error, who}}
+AT_ONCE = 3  # runs one person can have going
 
 UNTITLED = "Untitled test"
 NOBODY = {"id": None, "name": "", "audience": "", "people": []}  # a test without an audience yet
@@ -71,8 +87,13 @@ class Stopped(Exception):
     """The user pressed Stop."""
 
 
+def sent():
+    """The fields of a form, or of the JSON that code sent."""
+    return g.get("fields") or request.form
+
+
 def text(field, most=400):
-    return " ".join(request.form.get(field, "").split())[:most]
+    return " ".join(sent().get(field, "").split())[:most]
 
 
 def ages():
@@ -91,17 +112,19 @@ def day(when):
 
 
 # ---------- Who is asking ----------
-SIGNED_OUT = {"static", "sign_in", "log_in", "logged_in"}  # everything else needs an account
+SIGNED_OUT = {"static", "sign_in", "log_in", "logged_in", "health"}  # everything else needs an account
 
 
 @app.before_request
 def know_who():
     """g.account is whoever is signed in, or None. Without a sign-in provider the app is open to its one user."""
     g.account = None
+    g.prefs = prefs.of(None)
     if not accounts.ready:
         return None
     key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() if request.path.startswith("/api/") else ""
     g.account = accounts.by_key(key) if key else accounts.account(session.get("account"))
+    g.prefs = prefs.of(g.account)
     if g.account or request.endpoint in SIGNED_OUT or request.blueprint == "outside":
         return None
     if "text/html" in request.headers.get("Accept", "") and not request.path.startswith("/api/"):
@@ -166,19 +189,35 @@ def option_path(path, name, folder="samples"):
     return img
 
 
+def spender():
+    """Whose question it is, once they may ask one. Without a paid key the crowd runs on the owner's own plan, so only for them."""
+    if spending.paid():
+        try:
+            spending.check(me())
+        except spending.OverLimit as e:
+            abort(400, str(e))
+    elif accounts.ready and not accounts.is_first(g.account):
+        abort(400, "This Pretest runs on its owner’s personal AI plan, so only they can ask the crowd. You can still set things up and read results.")
+    return me()
+
+
+def begin(key, job):
+    """Starts job(progress, who) in the background, for whoever is asking."""
+    who = spender()
+    if sum(r["state"] == "running" and r.get("who") == who for r in list(runs.values())) >= AT_ONCE:
+        abort(400, f"{AT_ONCE} of your tests are still running. Wait for one to finish.")
+    runs[key] = {"state": "running", "done": 0, "total": 0, "who": who}
+    remember_runs()
+    threading.Thread(target=work, args=(key, job, who, hosting.address() or request.host_url.rstrip("/")), daemon=True).start()
+
+
 def start(slug):
-    runs[slug] = {"state": "running", "done": 0, "total": 0}
-    threading.Thread(target=run_in_background, args=(slug, project_dir(slug)), daemon=True).start()
+    path = project_dir(slug)
+    begin(slug, lambda progress, who: exp.run(path, exp.make_asker(who), exp.make_forecaster(who), progress))
 
 
-def run_in_background(slug, path):
-    work(slug, lambda progress: exp.run(path, exp.make_asker(), exp.make_forecaster(), progress))
-    if runs[slug]["state"] == "done":
-        learn(proj.read_json(path / "brief.json", {})["project"])
-
-
-def work(key, job):
-    """Runs job(progress) and keeps runs[key] telling how it goes."""
+def work(key, job, who, site):
+    """Runs job and keeps runs[key] telling how it goes. Afterwards it tells whoever wants to know."""
     status = runs[key]
 
     def progress(done, total):
@@ -187,10 +226,12 @@ def work(key, job):
         status.update(done=done, total=total)
 
     try:
-        job(progress)
+        job(progress, who)
         status["state"] = "done"
     except Stopped:
         status["state"] = "idle"
+    except spending.OverLimit as e:
+        status.update(state="error", error=str(e))
     except llm.QuotaExhausted as e:
         status.update(state="error", error=f"Your AI plan's limit is reached ({e}). Every finished answer is saved.")
     except ValueError:
@@ -199,9 +240,47 @@ def work(key, job):
     except Exception as e:
         app.logger.exception("run stopped")
         status.update(state="error", error=f"The crowd stopped answering: {e}. Every finished answer is saved.")
+    remember_runs()
+    if status["state"] == "done":
+        try:
+            finished(key, who, site)
+        except Exception:  # the result is safe; only what follows from it went wrong
+            app.logger.exception("after the run")
 
 
-def learn(project_id):
+def finished(key, who, site):
+    """What a new result sets off: the project learns from it, and Slack or Discord hears about it."""
+    if key.startswith("study "):
+        study = library.study(key.removeprefix("study "))
+        home_, name, words, page = study["project"], study["name"], studies.view(study)["headline"], f"/s/{study['id']}"
+    else:
+        seen = overview(key)
+        home_, name, page = proj.read_json(proj.PROJECTS_DIR / key / "brief.json", {})["project"], seen["name"], seen["url"]
+        words = f"Go with “{report.short(seen['winner'], 80)}”" if seen["winner"] else seen["text"]
+        learn(home_, who)
+    if address := (library.project(home_) or {}).get("news"):
+        connections.tell_quietly(address, f"{name}: {words}", site + page)
+
+
+def _going():
+    return proj.PROJECTS_DIR / ".library" / "running.json"
+
+
+def remember_runs():
+    """Which runs are going, on disk, so a restart can say that it cut them off."""
+    _going().parent.mkdir(parents=True, exist_ok=True)
+    with going:
+        proj.write_json(_going(), [key for key, r in list(runs.items()) if r["state"] == "running"])
+
+
+def pick_up():
+    """After a restart: a run that was cut off says so, and carries on from its saved answers when someone presses Run."""
+    for key in proj.read_json(_going(), []):
+        runs.setdefault(key, {"state": "error", "done": 0, "total": 0, "error": "Pretest was restarted halfway. Every finished answer is saved, so just carry on."})
+    remember_runs()
+
+
+def learn(project_id, who=None):
     """Look for what the finished tests of a project have in common. Never gets in the way of a result."""
     finished = {slug: digest for slug in library.tests(project_id) if (digest := report.digest(slug))}
     known = library.project(project_id).get("learned") or {}
@@ -209,7 +288,7 @@ def learn(project_id):
     if len(finished) < 2 or known.get("seen") == seen:
         return
     try:
-        points = llm.lessons(exp.make_asker(), list(finished.values()))
+        points = llm.lessons(exp.make_asker(who), list(finished.values()))
     except Exception:
         app.logger.exception("could not sum up the project")
         return
@@ -245,12 +324,12 @@ def state(slug):
     """Everything a test shows. Options are in the order they were added, once for each audience."""
     path = project_dir(slug)
     brief = proj.read_json(path / "brief.json", {})
-    crowds = []
+    crowds, sure = [], library.sure(brief["project"])
     for crowd in library.crowds(path) or [{}]:
         options = options_of(slug, crowd)
         rows = sorted(options, key=lambda r: -1 if r["in_100"] is None else r["in_100"], reverse=True)
         crowds.append(NOBODY | {k: v for k, v in crowd.items() if k != "past"} | {
-            "options": options, "verdict": report.verdict(rows), "leader": rows[0]["name"] if rows else None,
+            "options": options, "verdict": report.verdict(rows, sure), "leader": rows[0]["name"] if rows else None,
             "learned_from": len(crowd.get("past", [])), "launches": imagined(options), "check": report.real_check(options),
         })
     return {
@@ -262,7 +341,7 @@ def state(slug):
             for a in library.audiences(brief["project"])
         ],
         "crowds": crowds,
-        "run": {"state": "idle"} | {k: v for k, v in runs.get(slug, {}).items() if k != "stop"},
+        "run": {"state": "idle"} | {k: v for k, v in runs.get(slug, {}).items() if k not in ("stop", "who")},
         "room": proj.MAX_OPTIONS - len(crowds[0]["options"]),
         "links": links_about(f"test/{slug}"),
     }
@@ -278,7 +357,7 @@ def overview(slug):
     path = proj.PROJECTS_DIR / slug
     brief, crowds = proj.read_json(path / "brief.json", {}), library.crowds(path)
     found = [(crowd, report.summarize(path, crowd)) for crowd in crowds]
-    known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows))]
+    known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows, library.sure(brief["project"])))]
     test = {
         "slug": slug, "url": f"/p/{slug}", "name": brief["name"], "action": brief["action"], "options": len(proj.screenshots(path)), "top": None, "next": None,
         "versions": [{"label": o["label"], "in_100": None} for o in proj.options(path)],
@@ -340,7 +419,7 @@ def everyone(project_id, tests):
         for p in audience["people"]:
             said = last["stances"].get(p["id"]) if last else None
             people.append({k: p[k] for k in ("id", "name", "age", "occupation")} | {
-                "look": f"{p['budget_note']} {p['traits']}", "said": said["text"] if said else None, "stance": said["stance"] if said else None,
+                "face": p.get("face"), "look": f"{p['budget_note']} {p['traits']}", "said": said["text"] if said else None, "stance": said["stance"] if said else None,
             })
         groups.append({
             "id": audience["id"], "name": audience["name"], "audience": audience["audience"], "seed": audience["seed"], "people": people,
@@ -363,11 +442,41 @@ def all_projects():
 
 @app.context_processor
 def sidebar():
-    projects = all_projects()
+    projects, mine_ = all_projects(), g.get("prefs") or prefs.of(None)
+    if mine_["order"] != "recent":
+        projects.sort(key=(lambda p: p["name"].lower()) if mine_["order"] == "name" else (lambda p: -p["made"]))
     names = [[p["name"], url_for("show_project", id_=p["id"]), "Project"] for p in projects]
-    names += [[t["name"], t["url"], p["name"]] for p in projects for t in p["tests"]]
+    names += [[t["name"], t["url"], p["name"], " ".join(v["label"] for v in t["versions"])] for p in projects for t in p["tests"]]
     names += [[g["name"], f"/a/{g['id']}", "Audience"] for p in projects for g in p["groups"]]
-    return {"projects": projects, "names": names, "account": g.get("account"), "sign_in_on": bool(accounts.ready), "next_tint": library.next_tint(projects)}
+    return {"projects": projects, "names": names, "account": g.get("account"), "sign_in_on": bool(accounts.ready), "next_tint": library.next_tint(projects), "prefs": mine_}
+
+
+@app.get("/health")
+def health():
+    """For the hosting service: it answers as long as Pretest can write its data."""
+    proj.write_json(proj.PROJECTS_DIR / ".health.json", time.time())
+    return jsonify(ok=True)
+
+
+@app.get("/running")
+def running():
+    """The runs of whoever is asking, so any page can say when one is done."""
+    found = []
+    for key, r in list(runs.items()):
+        if key.startswith("study "):
+            it = library.study(key.removeprefix("study "))
+            row = it and (it["project"], f"/s/{it['id']}", it["name"])
+        else:
+            it = proj.read_json(proj.PROJECTS_DIR / key / "brief.json", None)
+            row = it and (it["project"], f"/p/{key}", it["name"])
+        if row and mine(library.project(row[0])):
+            found.append({"url": row[1], "name": row[2], "state": r["state"]})
+    return jsonify(found)
+
+
+@app.errorhandler(403)
+def not_from_here(_):
+    return jsonify(error="That came from another website, so nothing was changed."), 403
 
 
 @app.errorhandler(400)
@@ -392,7 +501,7 @@ def sign_in():
         return redirect(inside(request.args.get("next")))
     return render_template(
         "sign_in.html", providers=[(name, accounts.NAMES[name]) for name in accounts.ready], problem="problem" in request.args,
-        to_set_up=[(name, accounts.NAMES[name], *where) for name, where in accounts.WHERE.items()], back=f"http://127.0.0.1:{request.host.partition(':')[2] or 5050}",
+        to_set_up=[(name, accounts.NAMES[name], *where) for name, where in accounts.WHERE.items()], back=hosting.address() or f"http://127.0.0.1:{request.host.partition(':')[2] or 5050}",
         next=inside(request.args.get("next")),
     )
 
@@ -466,17 +575,46 @@ def show_project(id_):
     return render_template("project.html", project=project, like=like_last(id_), team=team(project), invited=invited, me=me())
 
 
+@app.get("/project/<id_>/settings")
+def project_settings(id_):
+    project = one_project(id_)
+    return render_template(
+        "settings.html", project=project, team=team(project), me=me(), sure=library.sure(id_), levels=library.SURE,
+        tool=connections.tool(project.get("news") or ""), site=hosting.address() or request.host_url.rstrip("/"),
+    )
+
+
 @app.post("/project/<id_>")
 def edit_project(id_):
+    """Saves whichever fields are sent."""
     a_project(id_)
-    name = text("name", 80)
-    if not name:
-        abort(400, "Give the project a name.")
-    tint = request.form.get("tint")
-    colour = {"tint": tint} if tint in library.TINTS else {}
-    if request.form.get("place") in library.PLACES:
-        colour["place"] = request.form["place"]
-    return jsonify(library.save_project(id_, name=name, about=text("about", 200), **colour))
+    form, changes = request.form, {}
+    if "name" in form:
+        changes["name"] = text("name", 80) or abort(400, "Give the project a name.")
+    if "about" in form:
+        changes["about"] = text("about", 200)
+    changes |= {k: form[k] for k, known in (("tint", library.TINTS), ("place", library.PLACES)) if form.get(k) in known}
+    if form.get("sure", "").isdigit() and int(form["sure"]) in library.SURE:
+        changes["sure"] = int(form["sure"])
+    if "brand" in form:
+        changes["brand"] = {"name": text("brand", 60), "hide": form.get("hide") == "1"}
+    if "news" in form:
+        changes["news"] = form["news"].strip()[:500]
+        if changes["news"] and not connections.tool(changes["news"]):
+            abort(400, "That isn’t a webhook address from Slack, Discord or Zapier.")
+    return jsonify({k: v for k, v in library.save_project(id_, **changes).items() if k in ("id", "name", "about", "tint", "place", "sure", "brand")})
+
+
+@app.post("/project/<id_>/news/try")
+def try_news(id_):
+    project = a_project(id_)
+    if limits.too_often("news", me(), 10, 600):
+        abort(400, "That’s a lot of tries. Wait a few minutes.")
+    try:
+        connections.tell(project.get("news") or "", f"Pretest is connected. Results of {project['name']} will show up here.", (hosting.address() or request.host_url.rstrip("/")) + f"/project/{id_}")
+    except ValueError as e:
+        abort(400, str(e))
+    return jsonify(ok=True)
 
 
 @app.post("/project/<id_>/delete")
@@ -529,11 +667,29 @@ def meet_people(id_, person=None):
     audience = an_audience(id_)
     if person and not any(p["id"] == person for p in audience["people"]):
         abort(404)
+    asker = exp.make_asker(spender())
     try:
-        return jsonify(exp.swap_person(id_, person, exp.make_asker()) if person else exp.make_people(id_, exp.make_asker()))
+        return jsonify(exp.swap_person(id_, person, asker) if person else exp.make_people(id_, asker))
     except Exception as e:
         app.logger.exception("no people")
         return jsonify(error=f"Nobody came back: {report.short(str(e), 120)}. Please try again."), 502
+
+
+@app.post("/a/<id_>/people/<person>/edit")
+def edit_person(id_, person):
+    """Someone described by hand. Tests that are finished keep the person they asked."""
+    audience = an_audience(id_)
+    if not any(p["id"] == person for p in audience["people"]):
+        abort(404)
+    said = {k: text(k, most) for k, most in (("name", 60), ("occupation", 80), ("traits", 400), ("budget_note", 300))}
+    if not said["name"] or not said["occupation"]:
+        abort(400, "They need a name and a job.")
+    try:
+        said["age"] = min(max(int(request.form.get("age", "")), 16), 90)
+    except ValueError:
+        abort(400, "Ages need to be whole numbers.")
+    # face is the name they were drawn from, so a new name is still the same person to look at.
+    return jsonify(library.save_audience(id_, people=[p | said | {"face": p.get("face", p["name"])} if p["id"] == person else p for p in audience["people"]]))
 
 
 @app.post("/a/<id_>/delete")
@@ -566,7 +722,7 @@ def like_last(project_id):
     brief = proj.read_json(proj.PROJECTS_DIR / last["slug"] / "brief.json", {}) if last else {}
     here = [a["id"] for a in library.audiences(project_id)]
     asked = [a for a in brief.get("audiences", []) if a in here] or here[:1]
-    return {"action": brief.get("action", "buy"), "audiences": asked}
+    return {"action": brief.get("action", g.prefs["action"]), "audiences": asked}
 
 
 @app.post("/project/<id_>/show")
@@ -595,6 +751,8 @@ def add_line(path, line):
     """Words are an option as they are. A link becomes a picture of its page."""
     if not capture.is_link(line):
         return proj.add_words(path, line)
+    if hosting.address():
+        raise ValueError("Links only work when Pretest runs on your own computer. Add a screenshot of the page instead.")
     filename, data = capture.page(line)
     name = proj.add_picture(path, filename, data)
     proj.set_label(path, name, filename.removesuffix(".png").replace(" ", "/"))
@@ -737,11 +895,11 @@ def ask_person(slug):
     voice = row and next((v for v in row["voices"] if v["persona"]["id"] == request.form.get("person")), None)
     if not voice or not question:
         abort(400, "Type a question first.")
-    img = path / "samples" / row["name"]
+    asker, img = exp.make_asker(spender()), path / "samples" / row["name"]
     said = "\n".join([voice["text"], *(f"Asked: {c['question']}\nYou said: {c['answer']}" for c in voice["chat"])])
     try:
         answer = llm.follow_up(
-            exp.make_asker(), img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], voice["persona"], said, question
+            asker, img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], voice["persona"], said, question
         )
     except Exception as e:  # noqa: BLE001 - shown to the user in the UI
         return jsonify(error=f"No answer came back: {e}"), 502
@@ -787,6 +945,82 @@ def delete_test(slug):
     return redirect(url_for("show_project", id_=home_), 303)
 
 
+# ---------- Spreadsheets ----------
+def test_rows(slug):
+    """One test as rows for a spreadsheet, without the column names."""
+    now, name = state(slug), proj.read_json(proj.PROJECTS_DIR / slug / "brief.json", {})["name"]
+    for c in now["crowds"]:
+        for o in sorted((o for o in c["options"] if o["in_100"] is not None), key=lambda o: -o["in_100"]):
+            why, real = o["why"] or {"pull": [], "push": []}, o["counts"] or [None, None]
+            yield [name, "Versions", c["name"], o["label"], o["in_100"], *o["likely"], f"would {now['brief']['action']}", None, real[1], real[0], "; ".join(why["pull"]), "; ".join(why["push"])]
+
+
+def study_rows(study):
+    now, price = studies.view(study), study["kind"] == "price"
+    labels = [studies.money(p, study["currency"]) for p in study["prices"]] if price else study["choices"]
+    unit = f"would {study['action']}" if price else "chance to win" if study["kind"] == "headline" else "pick this"
+    for c in now["crowds"]:
+        for i, label in enumerate(labels):
+            real = (c["real"][i] if price else [c["real"][i], sum(c["real"])]) if c["real"] else [None, None]
+            low, high = c["likely"][i] if "likely" in c else (None, None)
+            yield [study["name"], study["kind"].capitalize(), c["crowd"]["name"], label, c["in_100"][i], low, high, unit, c["earn"][i] if price else None, real[1], real[0], None if price else c["why"][i], None]
+
+
+COLUMNS = ["Test", "Kind", "Audience", "Version", "In 100", "Likely from", "Likely to", "What the number means", "Money from 100 people", "Real people asked", "Real yes", "Why they would", "Why they wouldn't"]
+
+
+def as_csv(rows, name):
+    return send_file(io.BytesIO(sheets.write([COLUMNS, *rows])), "text/csv", as_attachment=True, download_name=f"{proj.slugify(name)[:60]}.csv")
+
+
+@app.get("/p/<slug>/results.csv")
+def test_sheet(slug):
+    path = project_dir(slug)
+    return as_csv(test_rows(path.name), path.name)
+
+
+@app.get("/s/<id_>/results.csv")
+def study_sheet(id_):
+    study = a_study(id_)
+    return as_csv(study_rows(study), study["name"])
+
+
+def project_rows(id_):
+    for slug in library.tests(id_):
+        yield from test_rows(slug)
+    for study in library.studies(id_):
+        yield from study_rows(study)
+
+
+@app.get("/project/<id_>/results.csv")
+def project_sheet(id_):
+    return as_csv(project_rows(id_), a_project(id_)["name"])
+
+
+@app.post("/p/<slug>/import")
+def import_results(slug):
+    """Real numbers from an analytics export, matched to the versions by name."""
+    path, file = project_dir(slug), request.files.get("file")
+    crowd = crowd_in(path)
+    if not file:
+        abort(400, "Choose a CSV file first.")
+    try:
+        found = sheets.read_results(file.read(5_000_000))
+    except ValueError as e:
+        abort(400, str(e))
+    rows = {r["name"]: r for r in report.summarize(path, crowd)}
+    matched, lost = sheets.match(found, [(o["name"], o["words"] or o["label"]) for o in proj.options(path)])
+    if not matched:
+        abort(400, f"No row is named like a version here. The file has {report.short(', '.join(lost), 90)}. Use your versions’ words, or A, B and C.")
+    for name, row in matched.items():
+        if row["yes"] > row["saw"]:
+            abort(400, f"“{report.short(row['label'], 40)}” has more conversions than visitors. Check the columns.")
+    for name, row in matched.items():
+        said = rows[name]
+        proj.set_real(path, name, crowd["id"], row["yes"], row["saw"], said["said"] if said["said"] is not None else said["in_100"])
+    return jsonify(state(slug) | {"matched": len(matched), "lost": lost[:5]})
+
+
 # ---------- Questions and prices ----------
 def a_study(id_):
     study = library.study(id_) or abort(404)
@@ -799,19 +1033,17 @@ def study_key(id_):
 
 
 def start_study(id_):
-    runs[study_key(id_)] = {"state": "running", "done": 0, "total": 0}
-    job = lambda progress: studies.run(id_, exp.make_asker(), exp.make_forecaster(), progress)
-    threading.Thread(target=work, args=(study_key(id_), job), daemon=True).start()
+    begin(study_key(id_), lambda progress, who: studies.run(id_, exp.make_asker(who), exp.make_forecaster(who), progress))
 
 
 def study_state(id_):
     study = a_study(id_)
-    return studies.view(study) | {"links": links_about(f"study/{id_}"), "run": {"state": "idle"} | {k: v for k, v in runs.get(study_key(id_), {}).items() if k != "stop"}}
+    return studies.view(study) | {"links": links_about(f"study/{id_}"), "run": {"state": "idle"} | {k: v for k, v in runs.get(study_key(id_), {}).items() if k not in ("stop", "who")}}
 
 
 def amount(field, needed=True):
     """A price as people type it: 1,299 or $4.99."""
-    typed = re.sub(r"[^\d.]", "", request.form.get(field, "").replace(",", ""))
+    typed = re.sub(r"[^\d.]", "", sent().get(field, "").replace(",", ""))
     if not typed and not needed:
         return 0.0
     try:
@@ -822,27 +1054,27 @@ def amount(field, needed=True):
 
 
 def lines(field, most):
-    return list(dict.fromkeys(" ".join(line.split())[:most] for line in request.form.get(field, "").splitlines() if line.strip()))
+    return list(dict.fromkeys(" ".join(line.split())[:most] for line in sent().get(field, "").splitlines() if line.strip()))
 
 
 def study_fields():
-    if request.form.get("kind") == "price":
+    if sent().get("kind") == "price":
         what, low, high = text("what", 300), amount("low"), amount("high")
         if not what:
             abort(400, "Say what you’re selling first.")
         if not 0 < low < high:
             abort(400, "The highest price has to be above the lowest, and both above zero.")
-        action = request.form.get("action") if request.form.get("action") in ("buy", "sign up") else "buy"
+        action = sent().get("action") if sent().get("action") in ("buy", "sign up") else "buy"
         return {
             "kind": "price", "name": proj.one_line(what, 70), "what": what, "action": action, "prices": prices.ladder(low, high),
-            "currency": text("currency", 4) or "$", "cost": amount("cost", needed=False),
+            "currency": text("currency", 4) or g.prefs["currency"], "cost": amount("cost", needed=False),
         }
-    if request.form.get("kind") == "headline":
+    if sent().get("kind") == "headline":
         headlines = lines("choices", 200)
         if not 2 <= len(headlines) <= studies.MAX_HEADLINES:
             abort(400, f"Write 2 to {studies.MAX_HEADLINES} headlines for the same thing, one per line.")
         return {"kind": "headline", "name": headlines[0][:70], "text": "Which headline gets the most clicks?", "choices": headlines}
-    asked, scale = text("text", 400), studies.SCALES.get(request.form.get("scale"))
+    asked, scale = text("text", 400), studies.SCALES.get(sent().get("scale"))
     choices = scale or lines("choices", 120)
     if not asked:
         abort(400, "Write your question first.")
@@ -854,13 +1086,18 @@ def study_fields():
 @app.post("/project/<id_>/studies")
 def new_study(id_):
     a_project(id_)
-    fields, here = study_fields(), {a["id"] for a in library.audiences(id_)}
-    asked = [a for a in request.form.getlist("audience") if a in here] or like_last(id_)["audiences"]
+    return jsonify(url=f"/s/{make_study(id_, request.form.getlist('audience'))['id']}")
+
+
+def make_study(project_id, audiences):
+    fields, here = study_fields(), {a["id"] for a in library.audiences(project_id)}
+    asked = [a for a in audiences if a in here][:4] or like_last(project_id)["audiences"]
     if not asked:
         abort(400, "Add an audience first.")
-    study = library.create_study(id_, fields.pop("name"), audiences=asked, **fields)
+    spender()
+    study = library.create_study(project_id, fields.pop("name"), audiences=asked, **fields)
     start_study(study["id"])
-    return jsonify(url=f"/s/{study['id']}")
+    return study
 
 
 @app.get("/s/<id_>")
@@ -883,7 +1120,7 @@ def study_people(now, audience_id):
         said = crowd["people"][p["id"]]
         yes = said["answer"] == chosen if now["kind"] != "price" else said["answer"] >= chosen
         people.append({k: p[k] for k in ("id", "name", "age", "occupation")} | {
-            "look": f"{p['budget_note']} {p['traits']}", "said": said["said"], "stance": "yes" if yes else "no", "about": crowd["asked"][said["answer"]],
+            "face": p.get("face"), "look": f"{p['budget_note']} {p['traits']}", "said": said["said"], "stance": "yes" if yes else "no", "about": crowd["asked"][said["answer"]],
         })
     return {"people": people, "test": None}
 
@@ -950,8 +1187,9 @@ def better_study(id_):
 
 
 def written(job):
+    who = spender()
     try:
-        return job(exp.make_writer())
+        return job(exp.make_writer(who))
     except llm.QuotaExhausted as e:
         abort(400, str(e))
     except Exception:
@@ -1076,7 +1314,7 @@ def picture(slug, name):
 
 @app.get("/p/<slug>/report")
 def show_report(slug):
-    return report.build_html(project_dir(slug))
+    return report.build_html(project_dir(slug), g.nonce)
 
 
 # ---------- For code ----------
@@ -1109,6 +1347,7 @@ def api_run():
         abort(400, f"Send 1 to {proj.MAX_OPTIONS} options as text.")
     if asked.get("action", "click") not in llm.ACTIONS:
         abort(400, f"The action is one of: {', '.join(llm.ACTIONS)}.")
+    spender()
     path = create_test(
         found[0]["project"], name=report.short(str(asked.get("name") or options[0]), 60), action=asked.get("action", "click"),
         situation=report.short(str(asked.get("situation", "")), 400), audiences=[a["id"] for a in found][:3],
@@ -1124,6 +1363,108 @@ def api_result(slug):
     return jsonify(as_result(slug))
 
 
+def study_as_result(id_):
+    now = study_state(id_)
+    labels = now["prices"] if now["kind"] == "price" else now["choices"]
+    return {
+        "study": id_, "url": f"{request.host_url}s/{id_}", "status": now["run"]["state"], "error": now["run"].get("error"),
+        "kind": now["kind"], "name": now["name"], "result": now["headline"],
+        "audiences": [{
+            "audience": c["crowd"]["name"], **({"best_price": c["price"]} if now["kind"] == "price" else {}),
+            "answers": [{"answer": label, "in_100": n} for label, n in zip(labels, c["in_100"], strict=True)],
+        } for c in now["crowds"]],
+    }
+
+
+@app.post("/api/studies")
+def api_study():
+    """{"audience": id, "kind": "question" | "headline" | "price", ...the fields of the app's own box}."""
+    if not request.is_json or not isinstance(request.json, dict):
+        abort(400, "Send JSON.")
+    asked = request.json
+    found = library.audience(str(asked.get("audience")))
+    if not found or not mine(library.project(found["project"])):
+        abort(400, "Send the id of an audience.")
+    if asked.get("kind") not in studies.VIEWS:
+        abort(400, f"The kind is one of: {', '.join(studies.VIEWS)}.")
+    g.fields = {k: "\n".join(map(str, v)) if isinstance(v, list) else str(v) for k, v in asked.items()}
+    return jsonify(study_as_result(make_study(found["project"], [found["id"]])["id"])), 202
+
+
+@app.get("/api/studies/<id_>")
+def api_study_result(id_):
+    return jsonify(study_as_result(id_))
+
+
+# ---------- Your account ----------
+@app.get("/account")
+def my_account():
+    each, _ = spending.limits()
+    used = spending.this_month(me())
+    return render_template("account.html", choices=prefs.CHOICES, paid=spending.paid(), used=used, share=min(100, round(100 * used["dollars"] / each)) if each else 0)
+
+
+@app.post("/account/prefs")
+def save_prefs():
+    return jsonify(prefs.save(g.account, request.form))
+
+
+@app.post("/account/name")
+def rename_me():
+    name = text("name", 60) or abort(400, "Write a name first.")
+    if not g.account:
+        abort(400, "There is no account to rename without signing in.")
+    return jsonify(name=accounts.change(me(), name=name)["name"])
+
+
+@app.post("/account/key")
+def renew_key():
+    if not g.account:
+        abort(400, "On this computer you don’t need a key.")
+    return jsonify(key=accounts.new_key(me())["key"])
+
+
+@app.get("/account/data.zip")
+def my_data():
+    """Everything in the projects someone made, as files."""
+    out = tempfile.SpooledTemporaryFile(20_000_000)  # noqa: SIM115 - send_file closes it
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as pack:
+        def add(name, data):
+            pack.writestr(name, json.dumps(data, indent=2, ensure_ascii=False))
+        if g.account:
+            add("account.json", {k: g.account[k] for k in ("name", "email", "made")} | {"prefs": g.prefs})
+        for project in my_projects():
+            if accounts.ready and project.get("owner") != me():
+                continue
+            home_ = project["id"]
+            add(f"{home_}/project.json", project)
+            add(f"{home_}/audiences.json", library.audiences(home_))
+            add(f"{home_}/questions-and-prices.json", library.studies(home_))
+            pack.writestr(f"{home_}/results.csv", sheets.write([COLUMNS, *project_rows(home_)]))
+            for slug in library.tests(home_):
+                for file in sorted((proj.PROJECTS_DIR / slug).rglob("*")):
+                    if file.is_file():
+                        pack.write(file, f"{home_}/tests/{file.relative_to(proj.PROJECTS_DIR)}")
+    out.seek(0)
+    return send_file(out, "application/zip", as_attachment=True, download_name=f"pretest-{date.today():%Y-%m-%d}.zip")
+
+
+@app.post("/account/delete")
+def delete_me():
+    """The account and every project it made, for good."""
+    if not g.account:
+        abort(400, "There is no account here. Delete your projects one by one instead.")
+    if request.form.get("sure", "").strip().lower() != "delete":
+        abort(400, "Type delete to confirm.")
+    if any(r["state"] == "running" and r.get("who") == me() for r in runs.values()):
+        abort(400, "One of your tests is still running. Stop it first.")
+    library.erase(me())
+    accounts.remove(me())
+    session.clear()
+    return jsonify(url="/sign-in")
+
+
 if __name__ == "__main__":
     library.adopt_strays()
+    pick_up()
     app.run(port=5050, debug=False)

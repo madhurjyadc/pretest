@@ -10,13 +10,15 @@ changes a finished result; the next run picks the changes up.
 """
 
 import re
+import shutil
+import threading
 import time
 from pathlib import Path
 
 import project as proj
 
 CROWD = ("name", "audience", "age_min", "age_max", "facts", "people", "seed")
-TINTS = ("sky", "butter", "sage", "rose", "apricot", "sea")  # the ground behind a project's people, see app.css
+TINTS = ("sky", "butter", "sage", "rose", "apricot", "sea", "stone", "coral", "ocean", "lime")  # the ground behind a project's people, see app.css
 # Where a project's people stand (drawn in static/places.js), and the words that suggest it.
 PLACES = {
     "kitchen": "cook food meal recipe kitchen grocer snack restaurant eat diet dinner",
@@ -29,8 +31,11 @@ PLACES = {
 }
 KNOWN_CROWDS = Path(__file__).parent / "known_crowds.json"
 KNOWN_HEADLINES = Path(__file__).parent / "known_headlines.json"
-KNOWN_HEADLINES = Path(__file__).parent / "known_headlines.json"
+SURE = (70, 80, 90)  # how many of 100 imagined launches a winner has to win, for each project to choose
 ASKED = ("audience", "age_min", "age_max", "facts", "people")  # what makes an answer out of date
+
+
+_changing = threading.Lock()
 
 
 def _folder(kind):
@@ -60,8 +65,9 @@ def _create(kind, name, /, **fields):
 
 
 def _save(kind, id_, changes):
-    item = _get(kind, id_) | changes
-    proj.write_json(_folder(kind) / f"{id_}.json", item)
+    with _changing:  # two people, or a run and a person, can save the same thing at once
+        item = _get(kind, id_) | changes
+        proj.write_json(_folder(kind) / f"{id_}.json", item)
     return item
 
 
@@ -112,6 +118,31 @@ def place(project_):
 
 def save_project(id_, **changes):
     return _save("projects", id_, changes)
+
+
+def sure(id_):
+    """How often a winner has to win before this project names it."""
+    chosen = (project(id_) or {}).get("sure")
+    return chosen if chosen in SURE else 80
+
+
+def erase(owner):
+    """Everything of an account that is leaving, for good, also what is in the trash. Shared projects of others stay."""
+    bin_, theirs = proj.PROJECTS_DIR / ".trash", set()
+    here = [(p, proj.read_json(p, {})) for p in _folder("projects").glob("*.json")]
+    gone = [(p, proj.read_json(p, {})) for p in bin_.glob("projects-*.json")]
+    for path, item in here + gone:
+        if item.get("owner") == owner:
+            theirs.add(item["id"])
+            path.unlink()
+        elif owner in item.get("members", []):
+            proj.write_json(path, item | {"members": [m for m in item["members"] if m != owner]})
+    for path in [p for kind in ("audiences", "studies", "links") for p in _folder(kind).glob("*.json")] + [*bin_.glob("audiences-*.json"), *bin_.glob("studies-*.json")]:
+        if proj.read_json(path, {}).get("project") in theirs:
+            path.unlink()
+    for brief in [*proj.PROJECTS_DIR.glob("*/brief.json"), *bin_.glob("*/brief.json")]:
+        if proj.read_json(brief, {}).get("project") in theirs:
+            shutil.rmtree(brief.parent)
 
 
 def trash_project(id_):

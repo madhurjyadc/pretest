@@ -145,7 +145,7 @@ def test_results(path):
         rows = [r for r in report.summarize(path, crowd) if r["in_100"] is not None]
         if not rows:
             continue
-        verdict, best = report.verdict(rows), rows[0]
+        verdict, best = report.verdict(rows, library.sure(brief["project"])), rows[0]
         name = f"“{report.short(best['label'], 60)}”"
         if verdict["kind"] == "one":
             headline, sentence = f"{best['in_100']} in 100 would {brief['action']}", ""

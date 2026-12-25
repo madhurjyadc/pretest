@@ -1,6 +1,6 @@
 """Who is using Pretest: signing in with Google or GitHub, and the accounts behind it.
 
-    projects/.library/accounts/<id>.json   {id, made, name, email, logins, key}
+    projects/.library/accounts/<id>.json   {id, made, name, email, logins, key, prefs}
 
 A provider is on when .env holds its CLIENT_ID and CLIENT_SECRET. With none on, there is no
 sign-in at all and the app is open, which is only right on your own computer. Pretest never
@@ -10,6 +10,7 @@ sees a password; Google or GitHub only tells it who someone is.
 import hmac
 import os
 import secrets
+import threading
 import time
 
 from authlib.integrations.flask_client import OAuth
@@ -35,6 +36,7 @@ WHERE = {  # to get the keys, and what they call the callback address there
 }
 ready = []  # the providers that are on
 oauth = OAuth()
+changing = threading.RLock()  # two clicks can arrive in the same moment
 
 
 def set_up(app):
@@ -50,6 +52,8 @@ def set_up(app):
 
 def _secret():
     """Signs the cookie that remembers someone. Kept on disk, so a restart signs nobody out."""
+    if os.environ.get("PRETEST_SECRET"):
+        return os.environ["PRETEST_SECRET"]
     path = proj.PROJECTS_DIR / ".library" / "secret"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -108,5 +112,26 @@ def welcome(person):
 
 
 def is_first(account_):
-    """The first person to sign in is the one who set Pretest up."""
-    return everyone()[0]["id"] == account_["id"]
+    """The first person to sign in is the one who set Pretest up. Written down, so nobody moves up when they leave."""
+    path = proj.PROJECTS_DIR / ".library" / "first.json"
+    if not path.exists():
+        proj.write_json(path, everyone()[0]["id"])
+    return proj.read_json(path, None) == account_["id"]
+
+
+def change(id_, **changes):
+    with changing:
+        changed = account(id_) | changes
+        proj.write_json(_folder() / f"{id_}.json", changed)
+    return changed
+
+
+def new_key(id_):
+    """A fresh key for code. The old one stops working at once."""
+    return change(id_, key=secrets.token_urlsafe(24))
+
+
+def remove(id_):
+    (_folder() / f"{id_}.json").unlink(missing_ok=True)
+    if not everyone():
+        (proj.PROJECTS_DIR / ".library" / "first.json").unlink(missing_ok=True)

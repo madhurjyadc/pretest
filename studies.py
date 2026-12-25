@@ -21,7 +21,6 @@ import odds
 import prices
 import project as proj
 import run_experiment as exp
-from report import CLEAR
 
 MAX_CHOICES = 8
 PEOPLE = 10
@@ -149,7 +148,7 @@ def _question_view(study, found):
     view = {
         "in_100": _whole(shares), "top": order[0], "second": order[1],
         "likely": [[round(100 * end) for end in odds.likely(s, spread=odds.ANSWER_SPREAD)] for s in shares],
-        "clear": round(100 * chances[order[0]]) >= CLEAR, "chance": min(99, round(100 * chances[order[0]])),
+        "clear": round(100 * chances[order[0]]) >= library.sure(study["project"]), "chance": min(99, round(100 * chances[order[0]])),
     }
     if study["scale"]:
         view["mean"] = round(sum((i + 1) * s for i, s in enumerate(shares)), 1)
@@ -164,7 +163,7 @@ def _headline_view(study, found):
     more = (clicks[order[0]] + 0.3) / (clicks[order[1]] + 0.3) - 1
     return {
         "in_100": _whole(chances), "clicks": [round(c, 1) for c in clicks], "top": order[0], "second": order[1], "more": round(100 * more),
-        "chance": min(99, round(100 * chances[order[0]])), "clear": round(100 * chances[order[0]]) >= CLEAR,
+        "chance": min(99, round(100 * chances[order[0]])), "clear": round(100 * chances[order[0]]) >= library.sure(study["project"]),
     }
 
 

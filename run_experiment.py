@@ -16,8 +16,9 @@ from dotenv import load_dotenv
 import library
 import llm
 import project as proj
+import spending
 from anchors import ANCHOR_SETS
-from llm import ClaudeCode, Gemini, QuotaExhausted
+from llm import ClaudeAPI, ClaudeCode, Gemini, QuotaExhausted
 from odds import STRETCH, TAUGHT, sharpen
 from ssr import mean_intent, minds_to_change, opening_sentence, score_response
 
@@ -27,6 +28,7 @@ METHOD = "v2"  # bump when the reaction prompt or scoring changes, so old answer
 MODEL_ID = f"{VISION_BACKEND}:{VISION_MODEL}:{METHOD}"
 FORECAST_MODEL = "opus"  # one call per image; smaller models were clearly less accurate
 FORECAST_ID = f"claude-code:{FORECAST_MODEL}:share-v2"
+PAID_MODELS = {"haiku": ("claude-haiku-5-5", "low"), "opus": ("claude-opus-5-6", "medium")}  # exact name, effort
 WORKERS = 4
 EMBED_MODEL = "gemini-embedding-001"
 REQUEST_DELAY_S = 6.5
@@ -43,18 +45,29 @@ def make_backends():
     return gemini.ask, gemini
 
 
-def make_asker():
+def _claude(model, who):
+    """Claude on the owner's own plan, or on the paid API once .env has a key. who is the account that pays.
+
+    Saved answers keep the same names either way, so switching does not ask everything again.
+    """
+    if not spending.paid():
+        return ClaudeCode(model).ask
+    exact, effort = PAID_MODELS[model]
+    return ClaudeAPI(exact, effort, lambda: spending.check(who), lambda dollars: spending.note(who, dollars)).ask
+
+
+def make_asker(who=None):
     """The crowd's voice. Only the Gemini backend needs an API key."""
-    return ClaudeCode(VISION_MODEL).ask if VISION_BACKEND == "claude-code" else make_backends()[0]
+    return _claude(VISION_MODEL, who) if VISION_BACKEND == "claude-code" else make_backends()[0]
 
 
-def make_forecaster():
-    return ClaudeCode(FORECAST_MODEL).ask
+def make_forecaster(who=None):
+    return _claude(FORECAST_MODEL, who)
 
 
-def make_writer():
+def make_writer(who=None):
     """Who writes new versions of what was tested."""
-    return ClaudeCode(FORECAST_MODEL).ask
+    return _claude(FORECAST_MODEL, who)
 
 
 def past_for(img, brief):
