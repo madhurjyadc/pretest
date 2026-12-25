@@ -1,0 +1,329 @@
+{
+ "groceries": {
+  "about": "whether ordinary US shoppers would buy one packaged food, drink or household item from a supermarket at a price in dollars",
+  "action": "buy",
+  "source": "Twin-2K-500 (Toubia et al., 2025), CC BY 4.0, huggingface.co/datasets/LLM-Digital-Twin/Twin-2K-500. Shares worked out from 712 of its people.",
+  "results": [
+   [
+    "Oscar Mayer Chopped Ham & Water product Deli Lunch Meat, 16 Oz Package: $5.20",
+    0.317
+   ],
+   [
+    "Capri Sun Variety Pack with Fruit Punch, Strawberry Kiwi & Pacific Cooler Juice Box Pouches, 30 ct Box, 6 fl oz Pouches: $3.77",
+    0.476
+   ],
+   [
+    "Chobani Non-Fat Greek Yogurt, Vanilla Blended 32 oz, Plastic: $8.93",
+    0.265
+   ],
+   [
+    "Angel Soft Toilet Paper, 9 Mega Rolls, Soft and Strong Toilet Tissue: $8.02",
+    0.712
+   ],
+   [
+    "John Soules Foods Chicken Breast Fajita Strips, Refrigerated, 16oz, 18g Protein per 3oz Serving Size: $2.39",
+    0.826
+   ],
+   [
+    "Folgers Classic Roast Ground Coffee, Medium Roast, 40.3-Ounce Canister: $15.89",
+    0.213
+   ],
+   [
+    "Great Value Milk Whole Vitamin D Gallon: $1.57",
+    0.79
+   ],
+   [
+    "Purina Dog Chow Complete, Dry Dog Food for Adult Dogs High Protein, Real Chicken, 44 lb Bag: $23.34",
+    0.421
+   ],
+   [
+    "Equate Value Size Honey Lemon Cough Drops with Menthol, 160 Count: $3.74",
+    0.561
+   ],
+   [
+    "Capri Sun Variety Pack with Fruit Punch, Strawberry Kiwi & Pacific Cooler Juice Box Pouches, 30 ct Box, 6 fl oz Pouches: $15.09",
+    0.132
+   ],
+   [
+    "Kool Aid Jammers Variety Pack with Tropical Punch, Grape & Cherry Kids Drink 0% Juice Box Pouches, 30 Ct Box, 6 fl oz Pouches: $8.72",
+    0.21
+   ],
+   [
+    "Duracell Coppertop AA Battery, Long Lasting Double A Batteries, 16 Pack: $25.55",
+    0.145
+   ],
+   [
+    "Stella Artois Lager, 12 Pack, 11.2 fl oz Glass Bottles, 5% ABV, Domestic Beer: $18.88",
+    0.123
+   ],
+   [
+    "Stella Artois Lager, 12 Pack, 11.2 fl oz Glass Bottles, 5% ABV, Domestic Beer: $12.58",
+    0.385
+   ],
+   [
+    "HARIBO Goldbears Original Gummy Bears, 28.8oz Stand Up Bag: $2.59",
+    0.508
+   ],
+   [
+    "Purina Fancy Feast Chicken Feast Classic Grain Free Wet Cat Food Pate - 3 oz. Can: $1.41",
+    0.264
+   ],
+   [
+    "Purina Dog Chow Complete, Dry Dog Food for Adult Dogs High Protein, Real Chicken, 44 lb Bag: $11.67",
+    0.508
+   ],
+   [
+    "Stella Artois Lager, 12 Pack, 11.2 fl oz Glass Bottles, 5% ABV, Domestic Beer: $6.29",
+    0.412
+   ],
+   [
+    "Land O Lakes Salted Stick Butter, 16 oz, 4 Sticks: $2.11",
+    0.944
+   ],
+   [
+    "Eggland's Best Classic Extra Large White Eggs, 12 count: $2.54",
+    0.889
+   ],
+   [
+    "John Soules Foods Chicken Breast Fajita Strips, Refrigerated, 16oz, 18g Protein per 3oz Serving Size: $9.57",
+    0.292
+   ],
+   [
+    "Duracell Coppertop AA Battery, Long Lasting Double A Batteries, 16 Pack: $6.39",
+    0.687
+   ],
+   [
+    "Great Value Milk Whole Vitamin D Gallon: $4.70",
+    0.493
+   ],
+   [
+    "Chobani Non-Fat Greek Yogurt, Vanilla Blended 32 oz, Plastic: $6.70",
+    0.259
+   ],
+   [
+    "HARIBO Goldbears Original Gummy Bears, 28.8oz Stand Up Bag: $7.78",
+    0.219
+   ],
+   [
+    "Oscar Mayer Chopped Ham & Water product Deli Lunch Meat, 16 Oz Package: $6.93",
+    0.21
+   ],
+   [
+    "Chobani Non-Fat Greek Yogurt, Vanilla Blended 32 oz, Plastic: $4.46",
+    0.589
+   ],
+   [
+    "Little Debbie Zebra Cakes, 13 oz: $2.14",
+    0.616
+   ],
+   [
+    "Eggland's Best Classic Extra Large White Eggs, 12 count: $5.09",
+    0.547
+   ],
+   [
+    "Lay's Classic Potato Snack Chips, Party Size, 13 oz Bag: $2.18",
+    0.661
+   ],
+   [
+    "Capri Sun Variety Pack with Fruit Punch, Strawberry Kiwi & Pacific Cooler Juice Box Pouches, 30 ct Box, 6 fl oz Pouches: $7.54",
+    0.352
+   ],
+   [
+    "Purina Fancy Feast Chicken Feast Classic Grain Free Wet Cat Food Pate - 3 oz. Can: $1.06",
+    0.333
+   ],
+   [
+    "Purina Dog Chow Complete, Dry Dog Food for Adult Dogs High Protein, Real Chicken, 44 lb Bag: $35.00",
+    0.242
+   ],
+   [
+    "John Soules Foods Chicken Breast Fajita Strips, Refrigerated, 16oz, 18g Protein per 3oz Serving Size: $4.78",
+    0.606
+   ],
+   [
+    "Duracell Coppertop AA Battery, Long Lasting Double A Batteries, 16 Pack: $19.16",
+    0.352
+   ],
+   [
+    "Folgers Classic Roast Ground Coffee, Medium Roast, 40.3-Ounce Canister: $10.59",
+    0.333
+   ],
+   [
+    "Lay's Classic Potato Snack Chips, Party Size, 13 oz Bag: $6.53",
+    0.294
+   ],
+   [
+    "Great Value Milk Whole Vitamin D Gallon: $6.27",
+    0.254
+   ],
+   [
+    "Eggland's Best Classic Extra Large White Eggs, 12 count: $3.82",
+    0.887
+   ],
+   [
+    "Purina Dog Chow Complete, Dry Dog Food for Adult Dogs High Protein, Real Chicken, 44 lb Bag: $46.67",
+    0.162
+   ],
+   [
+    "Great Value All Natural Chicken Wing Sections, 4 lb (Frozen): $20.77",
+    0.254
+   ],
+   [
+    "Folgers Classic Roast Ground Coffee, Medium Roast, 40.3-Ounce Canister: $21.18",
+    0.136
+   ],
+   [
+    "Folgers Classic Roast Ground Coffee, Medium Roast, 40.3-Ounce Canister: $5.30",
+    0.54
+   ],
+   [
+    "Lay's Classic Potato Snack Chips, Party Size, 13 oz Bag: $8.70",
+    0.091
+   ],
+   [
+    "Great Value All Natural Chicken Wing Sections, 4 lb (Frozen): $10.38",
+    0.483
+   ],
+   [
+    "Land O Lakes Salted Stick Butter, 16 oz, 4 Sticks: $4.22",
+    0.657
+   ],
+   [
+    "Equate Value Size Honey Lemon Cough Drops with Menthol, 160 Count: $7.49",
+    0.321
+   ],
+   [
+    "Coca-Cola Zero Sugar Soda Pop, 16.9 fl oz, 6 Pack Cans: $4.14",
+    0.343
+   ],
+   [
+    "HARIBO Goldbears Original Gummy Bears, 28.8oz Stand Up Bag: $10.37",
+    0.105
+   ],
+   [
+    "Equate Value Size Honey Lemon Cough Drops with Menthol, 160 Count: $1.87",
+    0.823
+   ],
+   [
+    "Oscar Mayer Chopped Ham & Water product Deli Lunch Meat, 16 Oz Package: $1.73",
+    0.551
+   ],
+   [
+    "Great Value All Natural Chicken Wing Sections, 4 lb (Frozen): $15.58",
+    0.203
+   ],
+   [
+    "HARIBO Goldbears Original Gummy Bears, 28.8oz Stand Up Bag: $5.18",
+    0.254
+   ],
+   [
+    "Land O Lakes Salted Stick Butter, 16 oz, 4 Sticks: $6.34",
+    0.4
+   ],
+   [
+    "Oscar Mayer Chopped Ham & Water product Deli Lunch Meat, 16 Oz Package: $3.46",
+    0.475
+   ],
+   [
+    "Angel Soft Toilet Paper, 9 Mega Rolls, Soft and Strong Toilet Tissue: $5.34",
+    0.853
+   ],
+   [
+    "Eggland's Best Classic Extra Large White Eggs, 12 count: $1.27",
+    0.954
+   ],
+   [
+    "Capri Sun Variety Pack with Fruit Punch, Strawberry Kiwi & Pacific Cooler Juice Box Pouches, 30 ct Box, 6 fl oz Pouches: $11.32",
+    0.228
+   ],
+   [
+    "Great Value Milk Whole Vitamin D Gallon: $3.14",
+    0.627
+   ],
+   [
+    "Coca-Cola Zero Sugar Soda Pop, 16.9 fl oz, 6 Pack Cans: $6.22",
+    0.209
+   ],
+   [
+    "Kool Aid Jammers Variety Pack with Tropical Punch, Grape & Cherry Kids Drink 0% Juice Box Pouches, 30 Ct Box, 6 fl oz Pouches: $11.63",
+    0.2
+   ],
+   [
+    "John Soules Foods Chicken Breast Fajita Strips, Refrigerated, 16oz, 18g Protein per 3oz Serving Size: $7.18",
+    0.439
+   ],
+   [
+    "Stella Artois Lager, 12 Pack, 11.2 fl oz Glass Bottles, 5% ABV, Domestic Beer: $25.17",
+    0.071
+   ],
+   [
+    "Purina Fancy Feast Chicken Feast Classic Grain Free Wet Cat Food Pate - 3 oz. Can: $0.70",
+    0.361
+   ],
+   [
+    "Angel Soft Toilet Paper, 9 Mega Rolls, Soft and Strong Toilet Tissue: $2.67",
+    0.943
+   ],
+   [
+    "Land O Lakes Salted Stick Butter, 16 oz, 4 Sticks: $8.45",
+    0.26
+   ],
+   [
+    "Kool Aid Jammers Variety Pack with Tropical Punch, Grape & Cherry Kids Drink 0% Juice Box Pouches, 30 Ct Box, 6 fl oz Pouches: $5.82",
+    0.365
+   ],
+   [
+    "Angel Soft Toilet Paper, 9 Mega Rolls, Soft and Strong Toilet Tissue: $10.69",
+    0.485
+   ],
+   [
+    "Little Debbie Zebra Cakes, 13 oz: $3.22",
+    0.286
+   ],
+   [
+    "Coca-Cola Zero Sugar Soda Pop, 16.9 fl oz, 6 Pack Cans: $2.07",
+    0.433
+   ],
+   [
+    "Equate Value Size Honey Lemon Cough Drops with Menthol, 160 Count: $5.62",
+    0.472
+   ],
+   [
+    "Kool Aid Jammers Variety Pack with Tropical Punch, Grape & Cherry Kids Drink 0% Juice Box Pouches, 30 Ct Box, 6 fl oz Pouches: $2.91",
+    0.475
+   ],
+   [
+    "Little Debbie Zebra Cakes, 13 oz: $1.07",
+    0.56
+   ],
+   [
+    "Lay's Classic Potato Snack Chips, Party Size, 13 oz Bag: $4.35",
+    0.456
+   ],
+   [
+    "Little Debbie Zebra Cakes, 13 oz: $4.29",
+    0.237
+   ],
+   [
+    "Coca-Cola Zero Sugar Soda Pop, 16.9 fl oz, 6 Pack Cans: $8.29",
+    0.105
+   ],
+   [
+    "Great Value All Natural Chicken Wing Sections, 4 lb (Frozen): $5.19",
+    0.704
+   ],
+   [
+    "Chobani Non-Fat Greek Yogurt, Vanilla Blended 32 oz, Plastic: $2.23",
+    0.723
+   ],
+   [
+    "Purina Fancy Feast Chicken Feast Classic Grain Free Wet Cat Food Pate - 3 oz. Can: $0.35",
+    0.548
+   ],
+   [
+    "Duracell Coppertop AA Battery, Long Lasting Double A Batteries, 16 Pack: $12.78",
+    0.5
+   ]
+  ]
+ }
+}

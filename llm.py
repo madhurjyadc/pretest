@@ -160,6 +160,27 @@ def forecast_share(ask, image, mime, audience, action, facts="", past=()):
     return float(found.group(1)) / 100
 
 
+def same_kind(ask, image, mime, audience, action, kinds):
+    """Which of kinds ({name: what was asked}) this page is an example of, or None.
+
+    Real answers only help a forecast of the same kind of decision, so a doubtful match is None.
+    """
+    listing = "\n".join(f"{name}: {about}" for name, about in kinds.items())
+    raw = ask(
+        "You sort survey questions. You are strict: when in doubt, the answer is none.",
+        f"This image will be shown to: {audience}. They will be asked: would you {ACTIONS[action]}?\n\n"
+        f"We have real answers to these kinds of questions:\n{listing}\n\n"
+        "Is this image an example of one of those kinds, with the same sort of thing on offer, the same sort of "
+        "people and the same currency? A service, a subscription, an app, a restaurant or an advert without a "
+        "product and price is not.\n"
+        "Reply with only the name of the kind, or none.",
+        image,
+        mime,
+    )
+    said = raw.strip().strip(".").lower()
+    return said if said in kinds else None
+
+
 def lessons(ask, tests):
     """What several tests teach together: [{"point": str, "tests": [numbers from 1]}]."""
     listing = "\n\n".join(f"TEST {i}\n{text}" for i, text in enumerate(tests, 1))

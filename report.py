@@ -11,7 +11,7 @@ from PIL import Image
 import library
 import odds
 import project as proj
-from run_experiment import forecast_key, reaction_key, why_key
+from run_experiment import reaction_key, shown_share, why_key
 from ssr import stance
 
 # In 100 imagined launches, how many the leader has to win before we name it, and by how many points.
@@ -64,11 +64,11 @@ def summarize(project_dir, crowd=None):
             for p, key in keys if "ssr_text" in results.get(key, {})
         ]
         why = results.get(why_key(img, [results[v["key"]]["ssr_text"] for v in voices]))
-        share = results.get(forecast_key(img, brief), {}).get("share") if crowd else None
+        share = shown_share(results, img, brief) if crowd else None
         about = f"{crowd.get('id')}|{option['name']}"
         rows.append(option | {
-            "in_100": None if share is None else round(100 * odds.sharpen(share)),
-            "likely": None if share is None else [round(100 * end) for end in odds.likely(odds.sharpen(share))],
+            "in_100": None if share is None else round(100 * share),
+            "likely": None if share is None else [round(100 * end) for end in odds.likely(share)],
             "real": real.get(about),
             "said": said.get(about),
             "counts": counts.get(about),
@@ -133,10 +133,10 @@ def digest(slug):
     return "\n".join(lines) if len(lines) > 1 else None
 
 
-def track_record():
-    """Tests where someone wrote down what really happened, newest first."""
+def track_record(slugs=None):
+    """Tests where someone wrote down what really happened, newest first. All tests, or just these."""
     tests, waiting = [], []
-    for slug in proj.list_projects():
+    for slug in proj.list_projects() if slugs is None else slugs:
         path = proj.PROJECTS_DIR / slug
         brief, heard = proj.read_json(path / "brief.json", {}), False
         crowds = library.crowds(path)

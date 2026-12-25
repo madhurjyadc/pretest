@@ -18,7 +18,7 @@ import llm
 import project as proj
 from anchors import ANCHOR_SETS
 from llm import ClaudeCode, Gemini, QuotaExhausted
-from odds import sharpen
+from odds import STRETCH, TAUGHT, sharpen
 from ssr import mean_intent, minds_to_change, opening_sentence, score_response
 
 VISION_BACKEND = "claude-code"  # "claude-code" (your Claude subscription) or "gemini"
@@ -61,10 +61,22 @@ def past_for(img, brief):
     ]
 
 
+def known_for(brief):
+    """[(what, share)] of the real crowd that comes with Pretest and was asked this kind of question."""
+    kind = library.known_crowds().get(brief.get("alike"), {})
+    return [tuple(result) for result in kind.get("results", [])]
+
+
+def shown_share(results, img, brief):
+    """The forecast as people see it, or None before there is one."""
+    share = results.get(forecast_key(img, brief), {}).get("share")
+    return None if share is None else sharpen(share, TAUGHT if brief.get("alike") else STRETCH)
+
+
 def forecast_key(img, brief):
     """Changes when the picture, the audience, what is known about it, the situation or the action change."""
     asked = {"audience": brief["audience"], "ages": [brief["age_min"], brief["age_max"]], "action": brief["action"]}
-    known = {"situation": brief.get("situation"), "facts": brief.get("facts"), "past": past_for(img, brief)}
+    known = {"situation": brief.get("situation"), "facts": brief.get("facts"), "past": past_for(img, brief), "alike": brief.get("alike")}
     return proj.record_key(img, asked | {key: value for key, value in known.items() if value}, FORECAST_ID)
 
 
@@ -119,8 +131,6 @@ def run(project_dir, ask, forecaster, on_progress=lambda done, total: None):
     for id_ in test["audiences"]:
         if (audience := library.audience(id_)) and not audience["people"]:
             make_people(id_, ask)
-    library.freeze(project_dir, library.real_results(test["project"]))
-    briefs = [test | crowd for crowd in library.crowds(project_dir)]
     results_path = project_dir / "results.json"
     results = proj.read_json(results_path, {})
     images = proj.screenshots(project_dir)
@@ -131,13 +141,28 @@ def run(project_dir, ask, forecaster, on_progress=lambda done, total: None):
             results[key] = results.get(key, {}) | record
             proj.write_json(results_path, results)
 
+    def alike(audience):
+        """The kind of real crowd this test can learn from. One question for all versions, so they stay comparable."""
+        kinds = {name: k["about"] for name, k in library.known_crowds().items() if k["action"] == test["action"]}
+        if not kinds or not images:
+            return None
+        key = proj.record_key(images[0], {"audience": audience["audience"], "action": test["action"]}, "alike-1")
+        if key not in results:
+            mime = proj.IMAGE_TYPES[images[0].suffix.lower()]
+            save(key, {"alike": llm.same_kind(ask, images[0].read_bytes(), mime, audience["audience"], test["action"], kinds)})
+        return results[key]["alike"]
+
+    audiences = [audience for id_ in test["audiences"] if (audience := library.audience(id_))]
+    library.freeze(project_dir, library.real_results(test["project"]), {a["id"]: alike(a) for a in audiences})
+    briefs = [test | crowd for crowd in library.crowds(project_dir)]
+
     def forecast(img, brief):
         audience = f"{brief['audience']}, ages {brief['age_min']} to {brief['age_max']}"
         if brief.get("situation"):
             audience += f". The situation: {brief['situation']}"
         share = llm.forecast_share(
             forecaster, img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], audience, brief["action"],
-            brief.get("facts", ""), past_for(img, brief),
+            brief.get("facts", ""), past_for(img, brief) + known_for(brief),
         )
         save(forecast_key(img, brief), {"screenshot": img.name, "model": FORECAST_ID, "share": share})
 
@@ -162,7 +187,7 @@ def run(project_dir, ask, forecaster, on_progress=lambda done, total: None):
             return []
         doubt = ["low", "medium", "high"]
         panel = [(p["id"], answers[p["id"]]["rating"], doubt.index(p["skepticism"])) for p in brief["people"]]
-        changes = minds_to_change(sharpen(results[forecast_key(img, brief)]["share"]), panel)
+        changes = minds_to_change(shown_share(results, img, brief), panel)
         return [(img, p, brief, changes[p["id"]]) for p in brief["people"] if p["id"] in changes]
 
     def ask_again(img, persona, brief, would):

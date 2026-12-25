@@ -11,6 +11,9 @@ import numpy as np
 # AI forecasts are timid: they stay too close to the middle. Fitted on the 80 practice options
 # only. On 32 options it had never seen, it cut the average miss from 10.5 to 8.2 points.
 STRETCH = 1.45
+# A forecast that has seen real answers to the same kind of question is hardly timid any more.
+# Fitted on practice too; on the unseen options it took the miss from 8.3 to 7.3 points.
+TAUGHT = 1.1
 # How far real shares land from the stretched forecast. The best fit was 0.5 on practice and 0.6
 # on unseen options; a little wider keeps the chances below honest. Check with benchmark_odds.py.
 SPREAD = 0.7
@@ -31,9 +34,9 @@ def _share(logit):
     return 1 / (1 + np.exp(-np.asarray(logit, float)))
 
 
-def sharpen(share):
+def sharpen(share, stretch=STRETCH):
     """The AI's forecast (0 to 1) without its timidness."""
-    return float(_share(STRETCH * _logit(share)))
+    return float(_share(stretch * _logit(share)))
 
 
 def likely(share, inside=0.8):

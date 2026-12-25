@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from odds import chances, launches, likely, sharpen, with_real_people
+from odds import TAUGHT, chances, launches, likely, sharpen, with_real_people
 
 
 def test_sharpening_moves_forecasts_away_from_the_middle_and_keeps_their_order():
@@ -72,3 +72,8 @@ def test_forecasts_of_rare_things_still_help():
 def test_nobody_saying_yes_yet_is_fine():
     result = with_real_people([0.4, 0.5, 0.6], [(0, 30), (0, 30), (3, 30)])
     assert sum(result["chances"]) == pytest.approx(1) and result["chances"][2] > 0.8
+
+
+def test_a_forecast_that_saw_real_answers_is_sharpened_less():
+    assert 0.8 < sharpen(0.8, TAUGHT) < sharpen(0.8)
+    assert sharpen(0.5, TAUGHT) == pytest.approx(0.5)
