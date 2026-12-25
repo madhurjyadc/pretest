@@ -162,6 +162,41 @@ def forecast_share(ask, image, mime, audience, action, facts="", past=()):
     return float(found.group(1)) / 100
 
 
+def price_feelings(ask, image, mime, audience, besides):
+    """What this crowd feels about a thing with a price: the numbers odds.felt() needs, or None without a price.
+
+    Six feelings from 0 to 10, the percent who would buy, the normal and the fair price as a share of
+    the price shown, and the percent who would buy at the normal price. besides are ordinary things
+    with a price ("Whole milk, 1 gallon: $3.40"), because feelings are rated more evenly next to
+    others. No real answers are shown. Benchmarked wording: see benchmark_feelings.py before changing it.
+    """
+    listing = "\n".join(f"{i}. {thing}" for i, thing in enumerate(["the thing in the image, at the price it shows", *besides], 1))
+    raw = ask(
+        "You forecast how real people behave in surveys. You are judged on how close your percentages are to what actually happened.",
+        f"The crowd: {audience}. Each was shown one of these at a time in an online survey and asked: would you buy it, yes or no?\n\n{listing}\n\n"
+        "If the image shows no price, reply with only: no price.\n\n"
+        "Otherwise put yourself in this crowd's place, one thing at a time. Most of them are not fans of any one product. For each, rate from 0 to 10 "
+        "how strongly the crowd as a whole feels:\n"
+        "want: the pull of having it. need: it solves something they have to buy anyway. price pain: how much this price stings next to "
+        "what it normally costs. doubt: not trusting it or not knowing it. guilt: feeling it is bad for them or wasteful. "
+        "habit: they already buy this kind of thing.\n"
+        "Then five numbers. yes: the percent who really said yes. price: the price shown. normal price: what this usually costs, in the same "
+        "currency. fair price: the most a typical member of this crowd would call fair. buyers: the percent of the crowd who would say yes "
+        "if it cost its normal price.\n"
+        f"Reply with only {len(besides) + 1} lines, each like 7: 6, 4, 8, 2, 5, 3, 35, 6.00, 4.50, 5.00, 55 (number, colon, the eleven numbers in that order, no currency signs).",
+        image,
+        mime,
+    )
+    if "no price" in raw.lower():
+        return None
+    first = re.search(r"^\W*1\W*:(.+)$", raw, re.MULTILINE)
+    found = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d{3}\b)", "", first[1]))] if first else []
+    if len(found) != 11 or max(found[:6]) > 10 or max(found[6], found[10]) > 100 or min(found[7:10]) <= 0:
+        raise ValueError(f"expected eleven numbers, got: {raw[:200]}")
+    *feelings, yes, shown, normal, fair, buyers = found
+    return [*feelings, yes, normal / shown, fair / shown, buyers]
+
+
 def same_kind(ask, image, mime, audience, action, kinds):
     """Which of kinds ({name: what was asked}) this page is an example of, or None.
 

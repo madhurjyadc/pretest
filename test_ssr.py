@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 
 from benchmark_panel import split_answers
-from llm import flesh_out_personas, forecast_crowd, forecast_share, rate_sentences
+from llm import (
+    flesh_out_personas,
+    forecast_crowd,
+    forecast_share,
+    price_feelings,
+    rate_sentences,
+)
 from report import verdict
 from ssr import (
     ks_similarity,
@@ -177,3 +183,19 @@ def test_crowd_forecast_shows_past_results_only_when_given():
 ])
 def test_a_panel_is_moved_as_little_as_possible_to_match_the_crowd(share, ratings, changes):
     assert minds_to_change(share, [(i, rating, i) for i, rating in enumerate(ratings)]) == changes
+
+
+def feel(reply):
+    return price_feelings(lambda *_: reply, b"", "image/png", "US adults", ["Milk: $3"])
+
+
+def test_feelings_are_read_from_the_first_line_and_prices_become_ratios():
+    found = feel("1: 6, 4, 8, 2, 5, 3, 35, 1,200, 600, 900, 55\n2: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1")
+    assert found == [6, 4, 8, 2, 5, 3, 35, 0.5, 0.75, 55]
+
+
+def test_no_price_is_an_answer_and_a_garbled_one_is_not():
+    assert feel("No price.") is None
+    for bad in ("", "1: 6, 4", "1: 60, 4, 8, 2, 5, 3, 35, 6, 4, 5, 55", "1: 6, 4, 8, 2, 5, 3, 35, 0, 4, 5, 55"):
+        with pytest.raises(ValueError):
+            feel(bad)
