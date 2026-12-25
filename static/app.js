@@ -67,6 +67,20 @@ document.addEventListener("click", e => {
   if (open) $(`#${open.dataset.open}`).showModal(); else if (box && (e.target === box || e.target.closest("[data-close]"))) box.close();
 });
 document.addEventListener("click", e => { const me = $("#me[open]"); if (me && !me.contains(e.target)) me.open = false; });
+// Anything with data-menu="id" opens that small menu under itself. Picking something, clicking away or Escape closes it.
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-menu]"), was = document.querySelector(".menu[data-by]:not([hidden])"); if (was) { was.hidden = true; document.querySelector(`[data-menu=${was.id}]`).ariaExpanded = false; }
+  const m = b && $(`#${b.dataset.menu}`); if (!m || m === was) return; const r = b.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; b.ariaExpanded = true; m.querySelector("a,button").focus({ focusVisible: false });
+});
+addEventListener("keydown", e => { const m = e.key === "Escape" && document.querySelector(".menu[data-by]:not([hidden])"); if (m) { m.hidden = true; const b = document.querySelector(`[data-menu=${m.id}]`); b.ariaExpanded = false; b.focus(); } });
+/** A result in parts, one on screen at a time. tabs: [[id, name, count]], one for each [data-part] inside root. Which one is open survives a redraw. */
+export function views(root, tabs, at = root.dataset.at) {
+  const bar = root.querySelector(".views"), html = tabs.map(([id, name, n]) => `<button type="button" data-view="${id}">${name}${n ? ` <small>${n}</small>` : ""}</button>`).join(""); if (bar._html !== html) bar.innerHTML = bar._html = html;
+  const ids = tabs.map(t => t[0]), now = ids.includes(at) ? at : ids[0], was = root.dataset.at; root.dataset.at = now;
+  for (const b of bar.children) b.ariaPressed = b.dataset.view === now;
+  for (const p of root.querySelectorAll("[data-part]")) { p.hidden = p.dataset.part !== now; p.classList.toggle("coming", !p.hidden && !!was && was !== now); p.style.setProperty("--from", ids.indexOf(now) < ids.indexOf(was) ? -1 : 1); }
+  bar.onclick = e => { const b = e.target.closest("[data-view]"); if (b && b.dataset.view !== root.dataset.at) { views(root, tabs, b.dataset.view); b.scrollIntoView({ block: "nearest", inline: "nearest" }); } };
+}
 // Naming a new project: its people move to wherever the words suggest, unless you picked a place yourself.
 const naming = $("#new-project");
 naming.addEventListener("focusin", async () => {
