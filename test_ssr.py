@@ -4,10 +4,13 @@ import numpy as np
 import pytest
 
 from benchmark_panel import split_answers
-from llm import flesh_out_personas, rate_sentences
+from llm import flesh_out_personas, forecast_crowd, forecast_share, rate_sentences
+from report import verdict
 from ssr import (
     ks_similarity,
+    learn_from_surprises,
     mean_intent,
+    minds_to_change,
     opening_sentence,
     score_response,
     similarities_to_pmf,
@@ -91,3 +94,86 @@ def test_rate_sentences_rejects_a_reply_with_a_missing_rating():
     assert rate_sentences(lambda *_: "1: 1.2\n2: 4", ["No.", "Sure."]) == [1.2, 4.0]
     with pytest.raises(ValueError, match="expected 2 ratings"):
         rate_sentences(lambda *_: "1: 1.2", ["No.", "Sure."])
+
+
+def forecast(reply):
+    return forecast_share(lambda *_: reply, b"", "image/png", "US adults", "buy")
+
+
+def test_forecast_reads_the_percent_on_the_last_line():
+    assert forecast("35") == 0.35
+    assert forecast("1. Usually $5, so 40% above.\n2. About 60%.\n\n22%") == 0.22
+    assert forecast("**7.5%**") == 0.075
+
+
+@pytest.mark.parametrize("reply", ["", "between 20 and 30", "140", "I can't say", "35%\nHope that helps"])
+def test_forecast_rejects_anything_that_is_not_one_percent(reply):
+    with pytest.raises(ValueError, match="expected a percent"):
+        forecast(reply)
+
+
+def test_verdict_names_a_winner_only_when_the_lead_is_clear():
+    def kind(*shares):
+        return verdict([{"in_100": share} for share in shares])
+
+    clear, close = kind(15, 45), kind(30, 31)
+    assert (clear["kind"], clear["lead"]) == ("clear", 30) and clear["chance"] > 80
+    assert (close["kind"], close["lead"]) == ("close", 1) and 50 <= close["chance"] < 60
+    assert kind(0, 2)["kind"] == "close"
+    assert kind(1, 99)["chance"] == 99  # never certain
+    assert kind(30, None) == {"kind": "one", "lead": None, "chance": None}
+    assert kind(None) is None
+
+
+def test_surprises_move_a_person_the_way_they_surprised_us():
+    past, same = [0.4] * 10, [0.0] * 10
+    eager = learn_from_surprises(past, same, [1] * 10, [0.4], [0.0])[0]
+    unknown = learn_from_surprises([], [], [], [0.4], [0.0])[0]
+    never = learn_from_surprises(past, same, [0] * 10, [0.4], [0.0])[0]
+    assert never < unknown < eager
+
+
+def test_surprises_learn_how_a_condition_moves_someone():
+    prices = [-0.8, -0.6, -0.4, 0.4, 0.6, 0.8]
+    careful = learn_from_surprises([0.5] * 6, prices, [1, 1, 1, 0, 0, 0], [0.5, 0.5], [-0.7, 0.7])
+    assert careful[0] > 0.7 and careful[1] < 0.5
+
+
+def test_more_history_moves_the_forecast_further():
+    def after(n):
+        return learn_from_surprises([0.3] * n, [0.0] * n, [1] * n, [0.3], [0.0])[0]
+
+    assert after(1) < after(5) < after(20) < 1
+
+
+def test_crowd_forecast_reads_one_share_per_condition():
+    options = [("Milk", [("at $2", None), ("at $4", None)]), ("Candy", [("at $3", None)])]
+    assert forecast_crowd(lambda *_: "1: 80\n2: 45.5\n3: 20", "adults", "Buy?", options) == [0.8, 0.455, 0.2]
+    with pytest.raises(ValueError):
+        forecast_crowd(lambda *_: "1: 80\n2: 45", "adults", "Buy?", options)
+
+
+def test_crowd_forecast_shows_past_results_only_when_given():
+    seen = []
+
+    def ask(_, prompt):
+        seen.append(prompt)
+        return "1: 50"
+
+    options = [("Milk", [("at $2", None)])]
+    forecast_crowd(ask, "adults", "Buy?", options)
+    forecast_crowd(ask, "adults", "Buy?", options, [("Eggs", [("at $3", 0.89)])])
+    assert "real people said" not in seen[0]
+    assert "- Eggs: at $3 -> 89%" in seen[1]
+
+
+@pytest.mark.parametrize(("share", "ratings", "changes"), [
+    (0.62, [4, 4, 4, 4, 2, 2, 1.5, 1.5, 1, 1], {4: True, 5: True}),  # too few said yes: the nearest two do
+    (0.20, [5, 4, 4, 2, 2, 2, 2, 2, 2, 2], {2: False}),  # too many: the least sure one doesn't
+    (0.40, [4, 4, 4, 3, 2, 2, 2, 2, 2, 2], {}),  # the torn one could be the fourth
+    (0.60, [4, 4, 4, 3, 2, 1, 1, 1, 1, 1], {4: True, 5: True}),
+    (0.00, [1] * 10, {}),
+    (1.00, [1] * 10, dict.fromkeys(range(10), True)),
+])
+def test_a_panel_is_moved_as_little_as_possible_to_match_the_crowd(share, ratings, changes):
+    assert minds_to_change(share, [(i, rating, i) for i, rating in enumerate(ratings)]) == changes
