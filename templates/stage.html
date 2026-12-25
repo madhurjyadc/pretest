@@ -13,14 +13,14 @@
       <label for="situation">when they see it</label><input id="situation" maxlength="400" autocomplete="off" placeholder="anywhere"></div>
     <div class="go" id="go"></div>
   </section>
-  <div id="who" role="group" aria-label="Audience"></div>
-  <div id="tabs" role="tablist" aria-label="Options"></div>
+  <div id="who" class="glide" role="group" aria-label="Audience"></div>
+  <div id="tabs" class="glide" role="tablist" aria-label="Options"></div>
 </div>
 <section id="stage" aria-label="The crowd"><canvas id="crowd" data-place="{{ project.place }}"></canvas>
-  <p class="count yes"><strong></strong><span></span><small></small></p><p class="count no"><strong></strong><span></span></p><div id="bubbles"></div>
+  <p class="count yes"><strong></strong><span></span><small></small></p><div id="bubbles"></div>
   <div id="launch" aria-live="polite"></div>
 </section>
-<section class="body" id="detail"></section>
+<div class="body below" id="below"><div class="below-top"><nav class="views glide" aria-label="Parts of the result"></nav><a id="asked-who" href="#"></a></div><section id="detail"></section></div>
 <aside id="talk" aria-label="Conversation" hidden></aside>
 <div id="share" class="menu" hidden></div>
 <dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete this test?</h2><p>{{ kept }}</p><form method="post" action="/p/{{ state.slug }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>

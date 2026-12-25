@@ -1,7 +1,7 @@
 // One test, from writing options to talking with the crowd. One state object from the server draws everything.
 import { Crowd, dice, drawing, look, pencil, still } from "./people.js";
 import { paintPlaces } from "./places.js";
-import { commands, copy, expect, post, toast } from "./app.js";
+import { commands, copy, expect, post, toast, views } from "./app.js";
 import { openLink } from "./links.js";
 import { made } from "./audience.js";
 
@@ -9,7 +9,7 @@ const $ = (q, el = document) => el.querySelector(q);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const cut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "").replace(/[,;:.]$/, "") + "…" : s;
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const STANCE = { yes: "Would", torn: "Torn", no: "Wouldn’t" }, QUICK = ["What would change your mind?", "What is missing here?"];
+const SIDE = { yes: "would", torn: "torn", no: "wouldn’t" }, QUICK = ["What would change your mind?", "What is missing here?"];
 const HEAD = "130 -110 760 760";
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = { close: svg("m6 6 12 12M18 6 6 18"), left: svg("m15 5-7 7 7 7"), right: svg("m9 5 7 7-7 7"), plus: svg("M12 5v14M5 12h14"), picture: svg("M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9h.01") };
@@ -25,7 +25,7 @@ const option = name => S.options.find(o => o.name === name), person = id => S.pe
 const letter = o => "ABCDEF"[S.options.indexOf(o)], known = () => S.options.filter(o => o.in_100 !== null), running = () => S.run.state === "running";
 const looks = p => look((S.seed ?? S.slug) + (p.face ?? p.name), { age: p.age, text: `${p.budget_note} ${p.traits}` });
 const voiceOf = (o, id) => o?.voices.find(v => v.person === id), lineFor = stance => stance === "yes" ? null : stance === "torn" ? "#141414" : pencil(document.body);
-const title = o => o.words == null ? o.label : `“${cut(o.words, 70)}”`, tidy = s => s.trim().replace(/\.$/, "");
+const title = o => o.words == null ? o.label : `“${cut(tidy(o.words), 70)}”`, tidy = s => s.trim().replace(/\.$/, "");
 const put = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 
 async function send(path, fields = {}) { const answer = await post(url + path, fields); if (!answer.error) take(answer); return answer; }
@@ -118,20 +118,20 @@ function drawRun() {
 }
 let writing = false, counting = 0, shown = 0;
 function countTo(n, quick) {
-  cancelAnimationFrame(counting); const from = shown, t0 = performance.now(), set = v => { shown = v; $(".yes strong").textContent = Math.round(v); $(".no strong").textContent = 100 - Math.round(v); };
+  cancelAnimationFrame(counting); const from = shown, t0 = performance.now(), set = v => { shown = v; $(".yes strong").textContent = Math.round(v); };
   if (quick || still) return set(n);
   const step = now => { const t = Math.max(0, Math.min(1, (now - t0) / 600)); set(from + (n - from) * (1 - (1 - t) ** 3)); if (t < 1) counting = requestAnimationFrame(step); }; counting = requestAnimationFrame(step);
 }
 function verdictText() {
-  const v = S.verdict, top = option(S.leader), act = S.brief.action, next = known().filter(o => o !== top).sort((a, b) => b.in_100 - a.in_100)[0], who = `Asked: ${S.name}, aged ${S.brief.age_min} to ${S.brief.age_max}.`;
+  const v = S.verdict, top = option(S.leader), act = S.brief.action, next = known().filter(o => o !== top).sort((a, b) => b.in_100 - a.in_100)[0];
   if (R.crowds.length > 1) {
     const wins = R.crowds.filter(c => c.verdict?.kind === "clear").map(c => [c, c.options.find(o => o.name === c.leader)]);
     if (new Set(wins.map(([, o]) => o.name)).size > 1) return ["Your audiences disagree", wins.map(([c, o]) => `${c.name}: go with ${title(o)}.`).join(" ")];
   }
   const best = c => Math.max(...c.options.map(o => o.in_100 ?? 0)), others = R.crowds.length > 1 ? ` Best result with each audience: ${R.crowds.map(c => `${c.name} ${best(c)}`).join(", ")}.` : "";
-  if (v?.kind === "clear") return [`Go with ${title(top)}`, `${top.in_100} in 100 would ${act}, against ${next.in_100} for ${title(next)}. It should win about ${v.chance} launches in 100.${others} ${who}`];
-  if (v?.kind === "close") return ["Too close to call", `${v.lead ? `Only ${v.lead} point${v.lead === 1 ? "" : "s"} between the top two` : "The top two came out level"}. ${v.chance > 55 ? `${title(top)} would win about ${v.chance} launches in 100. ` : ""}Let real visitors decide below, or test something bolder.${others} ${who}`];
-  return [`${top.in_100} in 100 would ${act}`, `Add a second option to see which one wins. ${who}`];
+  if (v?.kind === "clear") return [`Go with ${title(top)}`, `${top.in_100} in 100 would ${act}, against ${next.in_100} for ${title(next)}. It should win about ${v.chance} launches in 100.${others}`];
+  if (v?.kind === "close") return ["Too close to call", `${v.lead ? `Only ${v.lead} point${v.lead === 1 ? "" : "s"} between the top two` : "The top two came out level"}. ${v.chance > 55 ? `${title(top)} would win about ${v.chance} launches in 100. ` : ""}Let real visitors decide below, or test something bolder.${others}`];
+  return [`${top.in_100} in 100 would ${act}`, "Add a second option to see which one wins."];
 }
 // ---------- A forecast is a guess about the future, so let the crowd act out ten futures ----------
 let playing = 0;
@@ -178,14 +178,15 @@ function result() {
   put($("#who"), R.crowds.length > 1 ? R.crowds.map(c => `<button type="button" data-act="audience" data-id="${esc(c.id)}" aria-pressed="${c.id === crowdId}">${esc(c.name)} <span>${esc(short(c))}</span></button>`).join("") : "");
   $("#head h1").textContent = big; put($("#head p"), esc(small) + (S.changed && !running() ? ` This audience has changed since. <button class="link" type="button" data-act="run">Run it again</button>` : ""));
   $("#tabs").style.setProperty("--n", known().length); put($("#tabs"), known().map(x => `<button type="button" class="tab" role="tab" aria-selected="${x === o}" data-act="option" data-option="${esc(x.name)}">${x.words == null ? `<img src="${esc(x.src)}" alt="">` : ""}<span>${esc(x.label)}</span><b>${x.in_100}</b></button>`).join("") + (todo ? '<button type="button" class="tab add" data-act="run"><span>Finish this run</span></button>' : S.room > 0 && known().length < 5 ? '<button type="button" class="tab add" data-act="add"><span>Add an option</span></button>' : ""));
-  $(".yes span").textContent = `in 100 would ${S.brief.action}`; $(".yes small").textContent = `likely ${o.likely[0]} to ${o.likely[1]}`; $(".no span").textContent = "wouldn’t"; countTo(o.in_100); drawLaunch();
+  $(".yes span").textContent = `in 100 would ${S.brief.action}`; $(".yes small").textContent = `likely ${o.likely[0]} to ${o.likely[1]}`; countTo(o.in_100); drawLaunch();
   const voices = [...o.voices].sort((a, b) => ["yes", "torn", "no"].indexOf(a.stance) - ["yes", "torn", "no"].indexOf(b.stance)), points = (h, list) => list?.length ? `<div><h2>${h}</h2><ul>${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
-  put($("#detail"), `<section class="range"><h2>Where it could land</h2><p class="soft">The dot is the forecast. Ask real people, and the share who say they would should fall inside the bar about 3 times out of 4. Fewer will actually do it.</p><ul>${known().map(x => `<li${x === o ? ' class="on"' : ""}><span>${esc(x.label)}</span><div style="--low:${x.likely[0]};--high:${x.likely[1]};--at:${x.in_100}"><i></i><b></b></div><em>${x.likely[0]} to ${x.likely[1]}</em></li>`).join("")}<li class="axis" aria-hidden="true"><span></span><div><s>0</s><s>50</s><s>100</s></div><em></em></li></ul></section>
-    ${why ? `<div class="why">${points("Why they would", why.pull)}${points("Why they wouldn’t", why.push)}<div><h2>Try next</h2><p>${esc(why.next)}</p>${S.room > 0 ? '<button class="btn" type="button" data-act="variant">Write that version</button>' : ""}${o.words ? '<button class="btn" type="button" data-act="better">Write and test four more</button>' : ""}</div></div>` : ""}
-    <section><h2>Interviews</h2><p class="soft">Ten simulated people from <a href="/a/${esc(crowdId)}">this audience</a>, split the way the forecast is. Click one to ask more.</p><ul class="people">${voices.map(v => { const p = person(v.person); return `<li><button type="button" class="person" data-act="meet" data-person="${p.id}">${drawing(looks(p), v.stance, HEAD, lineFor(v.stance))}<span><b>${esc(p.name)}<em class="${v.stance}">${STANCE[v.stance] ?? ""}</em></b><span class="soft">${p.age}, ${esc(p.occupation)}</span><p>${esc(v.text)}</p></span></button></li>`; }).join("")}</ul></section>
-    <section class="after"><div id="check" aria-live="polite"></div><table id="real"><thead><tr><th>Version</th><th>People who saw it</th><th>Who said yes</th>${known().length > 1 ? "<th><span>Chance it’s the best</span></th>" : ""}</tr></thead><tbody>${known().map((x, i) => `<tr data-option="${esc(x.name)}"><td>${esc(cut(x.label, 70))}</td>${[["saw", 1], ["yes", 0]].map(([k, at]) => `<td><input inputmode="numeric" maxlength="11" aria-label="${k === "saw" ? "People who saw" : "Yeses for"} ${esc(cut(x.label, 40))}" value="${x.counts?.[at] ?? ""}" placeholder="0"></td>`).join("")}${known().length > 1 ? `<td><div class="odds" id="odds-${i}"></div></td>` : ""}</tr>`).join("")}</tbody></table></section>
-    <section class="sure"><h2>How sure is this?</h2><p class="soft">${S.alike ? "This is the kind of test Pretest knows best. The forecast first learned from what 712 real shoppers said about other products. Checked on 20 products it had never seen, the number was about 7 points off on average, and when it named a winner, that version really won about 97% of the time." : "Treat it as a first read. Checked against real grocery shoppers, the number was about 9 points off on average. When it named a winner, that version really won about 94% of the time. Other products, sign-ups and headlines are less tested, which is why real visitors get the last word."}${S.learned_from ? ` This forecast learned from ${S.learned_from} real result${S.learned_from === 1 ? "" : "s"} of yours.` : ""}</p></section>`);
-  drawReal(); if (talking) drawTalk();
+  const sides = ["yes", "torn", "no"].map(k => [k, voices.filter(v => v.stance === k)]).filter(([, list]) => list.length);
+  $("#asked-who").textContent = `${S.name}, ${S.brief.age_min} to ${S.brief.age_max}`; $("#asked-who").href = `/a/${crowdId}`;
+  put($("#detail"), `<div data-part="sure"><section class="range"><h2>Where it could land</h2><p class="soft">The dot is the forecast. Ask real people, and the share who say they would should fall inside the bar about 3 times out of 4. Fewer will actually do it.</p><ul>${known().map(x => `<li${x === o ? ' class="on"' : ""}><span>${esc(x.label)}</span><div style="--low:${x.likely[0]};--high:${x.likely[1]};--at:${x.in_100}"><i></i><b></b></div><em>${x.likely[0]} to ${x.likely[1]}</em></li>`).join("")}<li class="axis" aria-hidden="true"><span></span><div><s>0</s><s>50</s><s>100</s></div><em></em></li></ul></section><section class="sure"><h2>How sure is this?</h2><p class="soft">${S.alike ? "This is the kind of test Pretest knows best. The forecast first learned from what 712 real shoppers said about other products. Checked on 20 products it had never seen, the number was about 7 points off on average, and when it named a winner, that version really won about 97% of the time." : "Treat it as a first read. Checked against real grocery shoppers, the number was about 9 points off on average. When it named a winner, that version really won about 94% of the time. Other products, sign-ups and headlines are less tested, which is why real visitors get the last word."}${S.learned_from ? ` This forecast learned from ${S.learned_from} real result${S.learned_from === 1 ? "" : "s"} of yours.` : ""}</p></section></div>
+    ${why ? `<div class="why" data-part="why">${points("Why they would", why.pull)}${points("Why they wouldn’t", why.push)}<div><h2>Try next</h2><p>${esc(why.next)}</p>${S.room > 0 ? '<button class="btn" type="button" data-act="variant">Write that version</button>' : ""}${o.words ? '<button class="btn" type="button" data-act="better">Write and test four more</button>' : ""}</div></div>` : ""}
+    <section data-part="said"><p class="soft">Ten simulated people${Math.abs(voices.filter(v => v.stance === "yes").length * 100 / voices.length - o.in_100) <= 15 ? ", split the way the forecast is" : ""}. Click one to read it all and ask more.</p><div class="sides">${sides.map(([k, list]) => `<div class="${k}"><h2>${list.length} ${SIDE[k]}</h2><ul>${list.map(v => { const p = person(v.person); return `<li><button type="button" class="person" data-act="meet" data-person="${p.id}">${drawing(looks(p), v.stance, HEAD, lineFor(v.stance))}<span><b>${esc(p.name)}</b><span class="soft">${p.age}, ${esc(p.occupation)}</span><p>${esc(v.text)}</p></span></button></li>`; }).join("")}</ul></div>`).join("")}</div></section>
+    <section class="after" data-part="real"><div id="check" aria-live="polite"></div><table id="real"><thead><tr><th>Version</th><th>People who saw it</th><th>Who said yes</th>${known().length > 1 ? "<th><span>Chance it’s the best</span></th>" : ""}</tr></thead><tbody>${known().map((x, i) => `<tr data-option="${esc(x.name)}"><td>${esc(cut(x.label, 70))}</td>${[["saw", 1], ["yes", 0]].map(([k, at]) => `<td><input inputmode="numeric" maxlength="11" aria-label="${k === "saw" ? "People who saw" : "Yeses for"} ${esc(cut(x.label, 40))}" value="${x.counts?.[at] ?? ""}" placeholder="0"></td>`).join("")}${known().length > 1 ? `<td><div class="odds" id="odds-${i}"></div></td>` : ""}</tr>`).join("")}</tbody></table></section>`);
+  views($("#below"), [...(why ? [["why", "Why"]] : []), ["said", "What they said", voices.length], ["sure", "How sure"], ["real", "Real people"]]); drawReal(); if (talking) drawTalk();
 }
 
 // ---------- A conversation with one of the ten ----------
@@ -224,7 +225,16 @@ async function watch() { expect(url);
     if (mode === "run") drawRun();
   }
   busy = false; if (mode !== "run" || show !== mine) return; drawBar(); if (S.run.state === "error") return;
-  crowdId = R.crowds[0].id; take(R); known().length ? go("result", S.leader) : go("compose");
+  crowdId = R.crowds[0].id; take(R); if (!known().length) return go("compose"); go("result", S.leader); if (S.verdict?.kind === "clear") celebrate();
+}
+/** Paper falls over the people who said yes, once, when a run ends with a clear winner. */
+function celebrate() {
+  if (still) return; const wide = crowd.w * option(chosen).in_100 / 100, colours = ["#ff5c35", "#2f6bff", "#ff9ecb", "#1fb866", "#ffc61a"];
+  hundred.filter(p => p.side === "yes").forEach(p => crowd.hop(p, 900 + seats[p.seat].x * .5, 1.6));
+  for (let i = 0; i < 80; i++) {
+    const el = document.createElement("i"), r = Math.random; el.className = "paper"; el.style.left = `${r() * wide}px`; el.style.background = colours[i % 5]; $("#bubbles").append(el);
+    el.animate([{ transform: "translateY(-6px)", opacity: 0 }, { opacity: 1, offset: .06 }, { opacity: 1, offset: .75 }, { transform: `translate(${(r() - .5) * 120}px,${crowd.h * (.55 + r() * .4)}px) rotate(${(r() - .5) * 900}deg) rotateX(${r() * 700}deg)`, opacity: 0 }], { duration: 1300 + r() * 900, delay: 350 + r() * 450, easing: "cubic-bezier(.3,.3,.6,1)", fill: "both" }).finished.finally(() => el.remove());
+  }
 }
 
 // ---------- Everything saves itself ----------
@@ -321,4 +331,4 @@ crowd.onresize = () => { measure(); settle(true); };
 if (running() || S.run.state === "error") { go("run", chosen, true); if (running()) watch(); } else known().length ? go("result", S.leader) : go("compose", null, true);
 // Links from the dashboard: #audience/person opens a conversation, #real goes to the result box.
 const [to, who] = location.hash.slice(1).split("/");
-if (mode === "result" && who) { if (R.crowds.some(c => c.id === to)) { crowdId = to; take(R); go("result", S.leader, true); } if (person(who)) { talking = who; drawTalk(); } } else if (mode === "result" && to === "real") { $("#real").scrollIntoView({ block: "center" }); $("#real input").focus({ preventScroll: true }); }
+if (mode === "result" && who) { if (R.crowds.some(c => c.id === to)) { crowdId = to; take(R); go("result", S.leader, true); } if (person(who)) { talking = who; drawTalk(); } } else if (mode === "result" && to === "real") { $("#below [data-view=real]").click(); $("#real").scrollIntoView({ block: "center" }); $("#real input").focus({ preventScroll: true }); }
