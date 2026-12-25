@@ -19,7 +19,7 @@ import project as proj
 import spending
 from anchors import ANCHOR_SETS
 from llm import ClaudeAPI, ClaudeCode, Gemini, QuotaExhausted
-from odds import STRETCH, TAUGHT, sharpen
+from odds import STRETCH, TAUGHT, felt, sharpen
 from ssr import mean_intent, minds_to_change, opening_sentence, score_response
 
 VISION_BACKEND = "claude-code"  # "claude-code" (your Claude subscription) or "gemini"
@@ -79,16 +79,15 @@ def past_for(img, brief):
     ]
 
 
-def known_for(brief):
-    """[(what, share)] of the real crowd that comes with Pretest and was asked this kind of question."""
-    kind = library.known_crowds().get(brief.get("alike"), {})
-    return [tuple(result) for result in kind.get("results", [])]
-
-
 def shown_share(results, img, brief):
     """The forecast as people see it, or None before there is one."""
-    share = results.get(forecast_key(img, brief), {}).get("share")
-    return None if share is None else sharpen(share, TAUGHT if brief.get("alike") else STRETCH)
+    found = results.get(forecast_key(img, brief), {})
+    share = found.get("share")
+    if share is None:
+        return None
+    if found.get("felt"):
+        return felt(share, found["felt"])
+    return sharpen(share, TAUGHT if brief.get("alike") else STRETCH)  # alike: older tests that were shown real shoppers
 
 
 def forecast_key(img, brief):
@@ -159,19 +158,7 @@ def run(project_dir, ask, forecaster, on_progress=lambda done, total: None):
             results[key] = results.get(key, {}) | record
             proj.write_json(results_path, results)
 
-    def alike(audience):
-        """The kind of real crowd this test can learn from. One question for all versions, so they stay comparable."""
-        kinds = {name: k["about"] for name, k in library.known_crowds().items() if k["action"] == test["action"]}
-        if not kinds or not images:
-            return None
-        key = proj.record_key(images[0], {"audience": audience["audience"], "action": test["action"]}, "alike-1")
-        if key not in results:
-            mime = proj.IMAGE_TYPES[images[0].suffix.lower()]
-            save(key, {"alike": llm.same_kind(ask, images[0].read_bytes(), mime, audience["audience"], test["action"], kinds)})
-        return results[key]["alike"]
-
-    audiences = [audience for id_ in test["audiences"] if (audience := library.audience(id_))]
-    library.freeze(project_dir, library.real_results(test["project"]), {a["id"]: alike(a) for a in audiences})
+    library.freeze(project_dir, library.real_results(test["project"]))
     briefs = [test | crowd for crowd in library.crowds(project_dir)]
 
     def forecast(img, brief):
@@ -180,9 +167,13 @@ def run(project_dir, ask, forecaster, on_progress=lambda done, total: None):
             audience += f". The situation: {brief['situation']}"
         share = llm.forecast_share(
             forecaster, img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], audience, brief["action"],
-            brief.get("facts", ""), past_for(img, brief) + known_for(brief),
+            brief.get("facts", ""), past_for(img, brief),
         )
-        save(forecast_key(img, brief), {"screenshot": img.name, "model": FORECAST_ID, "share": share})
+        record = {"screenshot": img.name, "model": FORECAST_ID, "share": share}
+        if brief["action"] == "buy":
+            crowd = audience + (f". Really known about them: {brief['facts']}" if brief.get("facts") else "")
+            record["felt"] = llm.price_feelings(forecaster, img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], crowd, library.everyday())
+        save(forecast_key(img, brief), record)
 
     def react(img, persona, brief):
         text = llm.reaction(

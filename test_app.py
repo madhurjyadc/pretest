@@ -25,6 +25,7 @@ class FakeCrowd:
         self.prompts = []
         self.forecasts = []
         self.kind = "none"
+        self.felt = "no price."
 
     def __call__(self, system, prompt, image=None, mime=None, temperature=0.5):
         self.prompts.append(system + prompt)
@@ -64,6 +65,8 @@ class FakeCrowd:
         if "For every numbered line" in prompt:  # each price loses ten in a hundred
             count = int(re.search(r"with only (\d+)", prompt)[1])
             return "\n".join(f"{i}: {80 - 10 * i}" for i in range(1, count + 1))
+        if "how strongly the crowd as a whole feels" in prompt:
+            return self.felt
         return "50%"
 
 
@@ -280,7 +283,7 @@ def test_real_results_teach_later_forecasts_but_never_their_own(client):
     post(client, f"{url}/run")
     assert len(client.crowd.forecasts) == before
     new_test(client, "Chai for $2", project=project)
-    assert "Tea for $2 -> 71%" in client.crowd.forecasts[-1]
+    assert "Tea for $2 -> 71%" in client.crowd.forecasts[-2]  # the last one asks for feelings
     new_test(client, "Mate for $2")
     assert "71%" not in client.crowd.forecasts[-1]
 
@@ -491,25 +494,21 @@ def test_every_place_is_drawn():
     assert all(f"  {name}: c =>" in drawn for name in library.PLACES)
 
 
-def test_a_test_like_a_known_crowd_learns_from_its_real_answers(client):
-    client.crowd.kind = "groceries"
-    now = state(client, new_test(client, "Oat milk, $4.99", "Oat milk, $6.99"))
-    assert now["alike"] == "groceries" and all(o["done"] and o["in_100"] == 50 for o in now["options"])
-    what, share = library.known_crowds()["groceries"]["results"][0]
-    assert all(f"{what} -> {100 * share:.0f}%" in asked for asked in client.crowd.forecasts)
-    assert sum("You sort survey questions" in p for p in client.crowd.prompts) == 1  # one answer for all versions
+def test_buying_at_a_price_goes_through_feelings_and_shows_the_ai_no_real_answers(client):
+    client.crowd.felt = "1: 6, 5, 9, 1, 2, 5, 30, 9.99, 4.00, 5.00, 55\n2: 5, 5, 5, 1, 2, 5, 40, 3, 3, 3, 50"
+    now = state(client, new_test(client, "Oat milk, $9.99", "Oat milk, $8.99"))
+    assert all(o["done"] and o["felt"] and o["in_100"] < 40 for o in now["options"])
+    shares = [f"{100 * share:.0f}%" for _, share in library.known_crowds()["groceries"]["results"]]
+    asked = [p for p in client.crowd.forecasts if "how strongly the crowd as a whole feels" in p]
+    assert len(asked) == 2 and not any("really said yes to other things" in p for p in client.crowd.forecasts)
+    assert all(thing in p for p in asked for thing in library.everyday()) and not any(f"-> {s}" in p for p in asked for s in shares)
 
 
-def test_a_test_unlike_any_known_crowd_is_forecast_without_one(client):
-    now = state(client, new_test(client, "Bike service, ₹349"))
-    assert "alike" not in now
-    assert not any("really said yes to other things" in asked for asked in client.crowd.forecasts)
-
-
-def test_a_known_crowd_is_only_for_the_action_it_was_asked_about(client):
-    client.crowd.kind = "groceries"
-    assert "alike" not in state(client, new_test(client, "Oat milk", action="click"))
-    assert not any("You sort survey questions" in p for p in client.crowd.prompts)
+def test_without_a_price_or_a_purchase_the_plain_forecast_is_used(client):
+    assert not any(o["felt"] for o in state(client, new_test(client, "Bike service"))["options"])
+    client.crowd.forecasts.clear()
+    now = state(client, new_test(client, "Oat milk, $4.99", action="click"))
+    assert now["options"][0]["in_100"] == 50 and len(client.crowd.forecasts) == 1
 
 
 def test_better_versions_run_against_the_best_one(client):

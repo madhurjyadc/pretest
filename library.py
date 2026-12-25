@@ -249,16 +249,12 @@ def everyday():
     return [[what for what in things if what.startswith(f"{name}: $")][i % 4] for i, name in enumerate(names[:: len(names) // 9][:9])]
 
 
-def freeze(test, past=(), alike=None):
-    """Copy the audiences as they are now into the test, with the real results known so far.
-
-    alike is {audience id: the kind in known_crowds() this test is an example of}.
-    """
+def freeze(test, past=()):
+    """Copy the audiences as they are now into the test, with the real results known so far."""
     frozen = proj.read_json(test / "crowds.json", {})
     for id_ in proj.read_json(test / "brief.json", {}).get("audiences", []):
         if now := audience(id_):
-            kind = (alike or {}).get(id_)
-            frozen[id_] = as_asked(now) | {"past": list(past)} | ({"alike": kind} if kind else {})
+            frozen[id_] = as_asked(now) | {"past": list(past)}
     proj.write_json(test / "crowds.json", frozen)
 
 
