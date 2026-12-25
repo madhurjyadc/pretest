@@ -18,16 +18,13 @@ from pathlib import Path
 import numpy as np
 
 import project as proj
-from llm import ClaudeCode
+from llm import ClaudeCode, forecast_clicks
 
 DATA = Path(__file__).parent / "benchmark_data" / "clicks"
 CACHE = DATA / "headline_calls.json"
 ARMS = ("none", "examples")
+READERS = "US adults who read news and stories online, ages 18 to 65"  # the "crowd" arm names them, as the app does
 FOLDS, PAST, DECK, REPEATS, WORKERS, RETRIES = 5, 100, 30, 2, 4, 3
-SYSTEM = (
-    "You forecast how real people behave online. You are judged on how close your forecasts "
-    "are to what actually happened."
-)
 
 
 def load(split):
@@ -48,29 +45,11 @@ def past_tests(pool, headlines, rng):
     return rng.sample(fresh, PAST)
 
 
-def prompt(headlines, past, rng):
-    learn = ""
-    if past:
-        blocks = []
-        for test in past:
-            pair = [(test["win"], test["win_ctr"]), (test["lose"], test["lose_ctr"])]
-            rng.shuffle(pair)
-            blocks.append("\n".join(f"- {1000 * rate:.0f} of 1,000 clicked: {headline}" for headline, rate in pair))
-        learn = (
-            "Here are real past tests from this site. Each pair is one story shown under two headlines:\n\n"
-            + "\n\n".join(blocks)
-            + "\n\nFirst learn from these what this crowd clicks and what it scrolls past, especially where "
-            "it surprises you. Then forecast the new headlines.\n\n"
-        )
-    listing = "\n".join(f"{i}. {h}" for i, h in enumerate(headlines, 1))
-    return (
-        "Visitors to a US general-interest news and stories site (2013 to 2015) were each shown one "
-        "headline for a story, always with the same picture, and either clicked it or scrolled past. "
-        f"On average about 13 of every 1,000 visitors clicked.\n\n{learn}"
-        f"NEW HEADLINES, each from a different story:\n{listing}\n\n"
-        "For each, forecast how many of 1,000 visitors clicked.\n"
-        f"Reply with only {len(headlines)} lines, each like 7: 13.5 (line number, colon, clicks per 1,000)."
-    )
+def pairs(past, rng):
+    shown = [[(1000 * test["win_ctr"], test["win"]), (1000 * test["lose_ctr"], test["lose"])] for test in past]
+    for pair in shown:
+        rng.shuffle(pair)
+    return shown
 
 
 def run(split):
@@ -93,16 +72,18 @@ def run(split):
                     headlines = [tests[i][side] for i, side in deck]
                     past = past_tests(pool, headlines, rng)
                     for arm in ARMS:
-                        text = prompt(headlines, past if arm == "examples" else (), random.Random(start))
-                        jobs.append((f"{split}|{arm}|{repeat}|{fold}|{half}|{start}", arm, repeat, deck, text))
+                        shown = () if arm == "none" else pairs(past, random.Random(start))
+                        asked = headlines, shown, READERS if arm == "crowd" else None
+                        jobs.append((f"{split}|{arm}|{repeat}|{fold}|{half}|{start}", arm, repeat, deck, asked))
 
     def call(job):
-        key, _, _, deck, text = job
-        for _ in range(RETRIES):
-            found = re.findall(r"^\W*(\d+)\W*:\W*([\d.]+)", ask(SYSTEM, text), re.MULTILINE)
-            if [int(n) for n, _ in found] == list(range(1, len(deck) + 1)):
-                return key, [float(v) for _, v in found]
-        raise ValueError(f"{key}: no usable reply in {RETRIES} tries")
+        key, _, _, _, asked = job
+        for attempt in range(RETRIES):
+            try:
+                return key, forecast_clicks(ask, *asked)
+            except ValueError:
+                if attempt == RETRIES - 1:
+                    raise
 
     with ThreadPoolExecutor(WORKERS) as pool:
         for key, values in pool.map(call, [j for j in jobs if j[0] not in saved]):

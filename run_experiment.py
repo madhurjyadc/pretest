@@ -52,6 +52,11 @@ def make_forecaster():
     return ClaudeCode(FORECAST_MODEL).ask
 
 
+def make_writer():
+    """Who writes new versions of what was tested."""
+    return ClaudeCode(FORECAST_MODEL).ask
+
+
 def past_for(img, brief):
     """[(what, share)] of real results that may teach a forecast. Never the option's own."""
     test = img.parent.parent.name

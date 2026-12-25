@@ -9,7 +9,6 @@ Usage: python benchmark_contexts.py practice|check
 
 import json
 import random
-import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,16 +16,12 @@ from pathlib import Path
 import numpy as np
 
 import project as proj
-from llm import ClaudeCode
+from llm import ClaudeCode, forecast_answers
 
 DATA = Path(__file__).parent / "benchmark_data" / "contexts"
 CACHE = DATA / "calls.json"
 ARMS = (("plain", "opus"), ("examples", "opus"), ("examples", "sonnet"))
 DECK, PER_STUDY, REPEATS, WORKERS, RETRIES = 10, 8, 1, 4, 3
-SYSTEM = (
-    "You forecast how real people answer surveys. You are judged on how close your percentages "
-    "are to what actually happened."
-)
 CROWD = "US adults on a paid online survey site (Prolific), 2025"
 
 
@@ -34,38 +29,8 @@ def load(split):
     return json.loads((DATA / f"{split}.json").read_text())
 
 
-def describe(q):
-    return " ".join(t for t in (q["context"], q["text"]) if t) + "\n   Answers: " + " | ".join(q["choices"])
-
-
-def prompt(questions, past):
-    learn = ""
-    if past:
-        learn = (
-            "Here is how this kind of crowd really answered other questions:\n\n"
-            + "\n\n".join(
-                f"- {describe(q)}\n   Really: " + " | ".join(f"{100 * p:.0f}%" for p in q["real"]) for q in past
-            )
-            + "\n\nFirst learn from these how such a crowd spreads over the answers, where it bunches up and "
-            "where it surprises you. Then forecast the new questions.\n\n"
-        )
-    listing = "\n\n".join(f"{i}. {describe(q)}" for i, q in enumerate(questions, 1))
-    return (
-        f"The crowd: {CROWD}.\n\n{learn}NEW QUESTIONS:\n\n{listing}\n\n"
-        "For each, forecast what percent of the crowd picked each answer, in the order listed, adding up to 100.\n"
-        f"Reply with only {len(questions)} lines, each like 7: 10, 25, 65 (question number, colon, percents)."
-    )
-
-
-def read(raw, questions):
-    lines = dict(re.findall(r"^\W*(\d+)\W*:\s*(.+)$", raw, re.MULTILINE))
-    shares = []
-    for i, q in enumerate(questions, 1):
-        values = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", lines.get(str(i), ""))]
-        if len(values) != len(q["choices"]) or not 90 < sum(values) < 110:
-            return None
-        shares.append([v / sum(values) for v in values])
-    return shares
+def words(q):
+    return " ".join(t for t in (q["context"], q["text"]) if t)
 
 
 def run(split):
@@ -84,16 +49,18 @@ def run(split):
             for start in range(0, len(mine), DECK):
                 deck = mine[start : start + DECK]
                 for arm, model in ARMS:
-                    text = prompt([questions[i] for i in deck], past if arm == "examples" else ())
-                    jobs.append((f"{split}|{arm}|{model}|{study}|{repeat}|{start}", (arm, model), deck, text))
+                    jobs.append((f"{split}|{arm}|{model}|{study}|{repeat}|{start}", (arm, model), deck, past if arm == "examples" else ()))
 
     def call(job):
-        key, (_, model), deck, text = job
-        for _ in range(RETRIES):
-            shares = read(ClaudeCode(model).ask(SYSTEM, text), [questions[i] for i in deck])
-            if shares:
-                return key, shares
-        raise ValueError(f"{key}: no usable reply in {RETRIES} tries")
+        key, (_, model), deck, past = job
+        asked = [(words(questions[i]), questions[i]["choices"]) for i in deck]
+        known = [(words(q), q["choices"], q["real"]) for q in past]
+        for attempt in range(RETRIES):
+            try:
+                return key, forecast_answers(ClaudeCode(model).ask, CROWD, asked, past=known)
+            except ValueError:
+                if attempt == RETRIES - 1:
+                    raise
 
     with ThreadPoolExecutor(WORKERS) as pool:
         for key, shares in pool.map(call, [j for j in jobs if j[0] not in saved]):

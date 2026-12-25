@@ -242,6 +242,123 @@ def forecast_crowd(ask, crowd, question, options, past_results=()):
     return shares
 
 
+def _as_asked(question, choices):
+    return f"{question}\n   Answers: " + " | ".join(choices)
+
+
+def forecast_answers(ask, crowd, questions, facts="", past=()):
+    """Shares of a crowd (each adding up to 1) for each answer to each of questions, [(text, choices)].
+
+    past is [(text, choices, shares)] of real answers. Benchmarked wording: see
+    benchmark_contexts.py before changing it.
+    """
+    learn = f"What is really known about them:\n{facts}\n\n" if facts else ""
+    if past:
+        learn += (
+            "Here is how this kind of crowd really answered other questions:\n\n"
+            + "\n\n".join(
+                f"- {_as_asked(text, choices)}\n   Really: " + " | ".join(f"{100 * p:.0f}%" for p in shares) for text, choices, shares in past
+            )
+            + "\n\nFirst learn from these how such a crowd spreads over the answers, where it bunches up and "
+            "where it surprises you. Then forecast the new questions.\n\n"
+        )
+    listing = "\n\n".join(f"{i}. {_as_asked(text, choices)}" for i, (text, choices) in enumerate(questions, 1))
+    raw = ask(
+        "You forecast how real people answer surveys. You are judged on how close your percentages "
+        "are to what actually happened.",
+        f"The crowd: {crowd}.\n\n{learn}NEW QUESTIONS:\n\n{listing}\n\n"
+        "For each, forecast what percent of the crowd picked each answer, in the order listed, adding up to 100.\n"
+        f"Reply with only {len(questions)} lines, each like 7: 10, 25, 65 (question number, colon, percents).",
+    )
+    lines = dict(re.findall(r"^\W*(\d+)\W*:\s*(.+)$", raw, re.MULTILINE))
+    found = []
+    for i, (_, choices) in enumerate(questions, 1):
+        values = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", lines.get(str(i), ""))]
+        if len(values) != len(choices) or not 90 < sum(values) < 110:
+            raise ValueError(f"expected {len(choices)} percents for question {i}, got: {raw[:200]}")
+        found.append([v / sum(values) for v in values])
+    return found
+
+
+def forecast_clicks(ask, headlines, past=(), crowd=None):
+    """Clicks per 1,000 visitors for each headline, all from different stories.
+
+    past is [[(clicks per 1,000, headline), (clicks per 1,000, headline)]], one pair for each real past
+    test. Benchmarked wording: see benchmark_headlines.py before changing it.
+    """
+    learn = ""
+    if past:
+        blocks = ["\n".join(f"- {clicks:.0f} of 1,000 clicked: {headline}" for clicks, headline in pair) for pair in past]
+        learn = (
+            "Here are real past tests from this site. Each pair is one story shown under two headlines:\n\n"
+            + "\n\n".join(blocks)
+            + "\n\nFirst learn from these what this crowd clicks and what it scrolls past, especially where "
+            "it surprises you. Then forecast the new headlines.\n\n"
+        )
+    listing = "\n".join(f"{i}. {h}" for i, h in enumerate(headlines, 1))
+    raw = ask(
+        "You forecast how real people behave online. You are judged on how close your forecasts are to what actually happened.",
+        "Visitors to a US general-interest news and stories site (2013 to 2015) were each shown one "
+        "headline for a story, always with the same picture, and either clicked it or scrolled past. "
+        f"On average about 13 of every 1,000 visitors clicked.\n\n{learn}"
+        + (f"The visitors who see the new headlines are: {crowd}.\n\n" if crowd else "")
+        + f"NEW HEADLINES, each from a different story:\n{listing}\n\n"
+        "For each, forecast how many of 1,000 visitors clicked.\n"
+        f"Reply with only {len(headlines)} lines, each like 7: 13.5 (line number, colon, clicks per 1,000).",
+    )
+    found = re.findall(r"^\W*(\d+)\W*:\W*([\d.]+)", raw, re.MULTILINE)
+    if [int(n) for n, _ in found] != list(range(1, len(headlines) + 1)):
+        raise ValueError(f"expected {len(headlines)} forecasts, got: {raw[:200]}")
+    return [float(clicks) for _, clicks in found]
+
+
+def write_versions(ask, crowd, action, tried, reasons, count=4):
+    """New versions of words that were tested. tried is [(words, result in words)], best first."""
+    results = "\n".join(f"- {words}\n  ({how})" for words, how in tried)
+    heard = "\n".join(f"- {r}" for r in reasons)
+    raw = ask(
+        "You are an excellent copywriter. You write plainly and specifically, you never use hype, and you never invent facts, numbers, "
+        "offers or guarantees that you were not given.",
+        f"The crowd: {crowd}.\nThe goal: more of them {ACTIONS[action]}.\n\nThese versions were tested, best first:\n{results}\n\n"
+        + (f"What people said:\n{heard}\n\n" if heard else "")
+        + f"Write {count} new versions that could beat the best one. Say the same true things about the same thing, at about the same length "
+        "and in the same language. Make each one try a clearly different idea, and use what the results and the people tell you.\n"
+        f"Return only a JSON list of {count} strings.",
+    )
+    found = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
+    known = {words.strip().lower() for words, _ in tried}
+    new = list(dict.fromkeys(" ".join(str(v).split()) for v in found if str(v).strip() and str(v).strip().lower() not in known))
+    if not new:
+        raise ValueError(f"expected {count} new versions, got: {raw[:200]}")
+    return new[:count]
+
+
+def answer_as(ask, crowd, people, question, choices, seats):
+    """What ten simulated people say once the crowd's split is known, and why each answer gets picked.
+
+    seats is how many of the people give each answer. Returns {"people": {id: {"answer": index, "said": str}},
+    "why": [one sentence for each answer]}.
+    """
+    who = "\n".join(f"{i}. {p['name']}, {p['age']}, {p['occupation']}. {p['budget_note']} {p['traits']}" for i, p in enumerate(people, 1))
+    answers = "\n".join(f"{i}. {choice}: {n} of them" for i, (choice, n) in enumerate(zip(choices, seats, strict=True), 1))
+    raw = ask(
+        "You write how ordinary people really talk: short, plain, specific, sometimes lukewarm. Never salesy.",
+        f"These people are part of a crowd: {crowd}.\n{who}\n\nThey were asked: {question}\n\nThis is how they answered:\n{answers}\n\n"
+        "Decide who gave which answer, keeping exactly those numbers and picking the person each answer fits best. "
+        "Write what each says about their answer: one or two short sentences, first person. Then, for every answer, "
+        "one sentence of at most 16 words on why people in this crowd pick it.\n"
+        'Return only JSON: {"people": [{"person": 1, "answer": 2, "said": "..."}], "why": ["...", "..."]}',
+    )
+    found = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
+    said = {
+        people[int(x["person"]) - 1]["id"]: {"answer": int(x["answer"]) - 1, "said": str(x["said"])}
+        for x in found["people"] if 1 <= int(x["person"]) <= len(people) and 1 <= int(x["answer"]) <= len(choices)
+    }
+    if len(said) != len(people) or len(found["why"]) != len(choices):
+        raise ValueError(f"expected {len(people)} people and {len(choices)} reasons, got: {raw[:200]}")
+    return {"people": said, "why": [str(w) for w in found["why"]]}
+
+
 def rate_sentences(ask, sentences):
     """Score how likely each speaker is to act, 1.0 to 5.0. The rater sees only the sentences."""
     listing = "\n".join(f"{i}. {sentence}" for i, sentence in enumerate(sentences, 1))

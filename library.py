@@ -2,6 +2,7 @@
 
     projects/.library/projects/<id>.json    {id, name, about, owner, tint, place, learned}
     projects/.library/audiences/<id>.json   {id, project, name, audience, age_min, age_max, facts, people, seed}
+    projects/.library/studies/<id>.json     questions and price searches, see studies.py
 
 A test (a folder owned by project.py) names its project and its audiences in brief.json. When it
 runs it copies each audience into its own crowds.json, so changing an audience later never
@@ -27,6 +28,8 @@ PLACES = {
     "park": "hike hiking outdoor run fitness dog walk garden weekend",
 }
 KNOWN_CROWDS = Path(__file__).parent / "known_crowds.json"
+KNOWN_HEADLINES = Path(__file__).parent / "known_headlines.json"
+KNOWN_HEADLINES = Path(__file__).parent / "known_headlines.json"
 ASKED = ("audience", "age_min", "age_max", "facts", "people")  # what makes an answer out of date
 
 
@@ -45,7 +48,7 @@ def _get(kind, id_):
     return proj.read_json(path, None)
 
 
-def _create(kind, name, **fields):
+def _create(kind, name, /, **fields):
     base = id_ = proj.slugify(name)[:40].strip("-")
     number = 1
     while (_folder(kind) / f"{id_}.json").exists():
@@ -115,6 +118,8 @@ def trash_project(id_):
     """The project with its audiences and tests. All of it stays on disk in projects/.trash."""
     for slug in tests(id_):
         proj.trash(proj.PROJECTS_DIR / slug)
+    for study_ in studies(id_):
+        trash_study(study_["id"])
     for audience_ in audiences(id_):
         _trash("audiences", audience_["id"])
     _trash("projects", id_)
@@ -148,7 +153,28 @@ def tests(project_id):
     return [s for s in proj.list_projects() if proj.read_json(proj.PROJECTS_DIR / s / "brief.json", {}).get("project") == project_id]
 
 
-def _copy(audience_):
+def studies(project_id):
+    return [s for s in _all("studies") if s["project"] == project_id]
+
+
+def study(id_):
+    return _get("studies", id_)
+
+
+def create_study(project_id, name, **fields):
+    return _create("studies", name, project=project_id, results={}, **fields)
+
+
+def save_study(id_, **changes):
+    return _save("studies", id_, changes)
+
+
+def trash_study(id_):
+    _trash("studies", id_)
+
+
+def as_asked(audience_):
+    """An audience the way a test or a study remembers it."""
     return {"id": audience_["id"]} | {key: audience_[key] for key in CROWD}
 
 
@@ -160,8 +186,13 @@ def crowds(test):
         now, then = audience(id_), frozen.get(id_)
         if now or then:
             changed = bool(now and then) and any(now[key] != then[key] for key in ASKED)
-            result.append((then or _copy(now)) | {"changed": changed, "name": (now or then)["name"]})
+            result.append((then or as_asked(now)) | {"changed": changed, "name": (now or then)["name"]})
     return result
+
+
+def known_headlines():
+    """Real past headline tests: [[[clicks per 1,000, headline], [clicks per 1,000, headline]]]."""
+    return proj.read_json(KNOWN_HEADLINES, {})["tests"]
 
 
 def known_crowds():
@@ -178,7 +209,7 @@ def freeze(test, past=(), alike=None):
     for id_ in proj.read_json(test / "brief.json", {}).get("audiences", []):
         if now := audience(id_):
             kind = (alike or {}).get(id_)
-            frozen[id_] = _copy(now) | {"past": list(past)} | ({"alike": kind} if kind else {})
+            frozen[id_] = as_asked(now) | {"past": list(past)} | ({"alike": kind} if kind else {})
     proj.write_json(test / "crowds.json", frozen)
 
 
