@@ -95,7 +95,7 @@ const made = new Map();
 /** The picture as an address the browser can paint like any image, so it is drawn once and never again. */
 function picture(name, at) {
   const css = getComputedStyle(at), c = Object.fromEntries([["l", "--tint"], ["m", "--deep"], ["d", "--pencil"], ["s", "--paper"], ["k", "--pen"]].map(([k, v]) => [k, css.getPropertyValue(v).trim()])); c.w = "#fff";
-  const key = name + c.l; if (!made.has(key)) made.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520"><filter id="hand" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".014" numOctaves="1" seed="4"/><feDisplacementMap in="SourceGraphic" scale="7"/></filter><g filter="url(#hand)" stroke="${c.k}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" font-family="system-ui,sans-serif">${(SCENES[name] ?? SCENES.park)(c)}</g></svg>`)}`);
+  const key = name + c.l; if (!made.has(key)) made.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520"><filter id="hand" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".014" numOctaves="1" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter><g filter="url(#hand)" stroke="${c.k}" stroke-width="1.6" stroke-opacity=".62" stroke-linecap="round" stroke-linejoin="round" font-family="system-ui,sans-serif">${(SCENES[name] ?? SCENES.park)(c)}</g></svg>`)}`);
   return made.get(key);
 }
 /** Paint every element that names a place. data-crop shows only a part of it, so ten tests in one project are not ten copies. */

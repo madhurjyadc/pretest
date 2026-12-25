@@ -46,6 +46,21 @@ document.addEventListener("click", e => {
   const open = e.target.closest("[data-open]"), box = e.target.closest("dialog");
   if (open) $(`#${open.dataset.open}`).showModal(); else if (box && (e.target === box || e.target.closest("[data-close]"))) box.close();
 });
+document.addEventListener("click", e => { const me = $("#me[open]"); if (me && !me.contains(e.target)) me.open = false; });
+// Naming a new project: its people move to wherever the words suggest, unless you picked a place yourself.
+const naming = $("#new-project");
+naming.addEventListener("focusin", async () => {
+  const [{ Crowd, look, dice }, { paintPlaces }] = await Promise.all([import("./people.js"), import("./places.js")]), art = naming.querySelector(".art"), places = [...naming.querySelectorAll("[name=place]")], roll = dice(Date.now());
+  const crowd = new Crowd(naming.querySelector("canvas")), stand = () => { const { w, h } = crowd; crowd.people.forEach(p => Object.assign(p, { x: w * (p.i + .7) / 8.4, top: h * (p.i % 2 ? .3 : .16), h: h * 2.7 })); crowd.wake(); }; let picked = false;
+  for (let i = 0; i < 8; i++) crowd.add({ i, depth: i % 2, who: look(`new${roll()}`), flip: i > 3, yes: false }); stand(); crowd.onresize = stand;
+  const move = to => { if (art.dataset.place === to) return; art.dataset.place = to; paintPlaces(naming); crowd.people.forEach(p => crowd.hop(p, p.i * 35, 1.3)); };
+  naming.addEventListener("input", e => {
+    if (e.target.name === "place") { picked = true; return move(e.target.value); }
+    crowd.hop(roll.of(crowd.people)); if (picked) return;
+    const words = `${naming.querySelector("[name=name]").value} ${naming.querySelector("[name=about]").value}`.toLowerCase().match(/[a-z]+/g) ?? [], fits = x => words.filter(w => x.dataset.hints.split(" ").some(hint => w.startsWith(hint))).length;
+    const best = places.reduce((a, b) => fits(b) > fits(a) ? b : a); if (fits(best)) { best.checked = true; move(best.value); }
+  });
+}, { once: true });
 // A small face for each project, the first person of its first audience.
 const faces = document.querySelectorAll("[data-face]");
 if (faces.length) import("./people.js").then(({ drawing, look }) => faces.forEach(el => { const { seed, ...about } = JSON.parse(el.dataset.face); el.innerHTML = drawing(look(seed, about), "calm", "130 -110 760 760", "#141414"); }));
