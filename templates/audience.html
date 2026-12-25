@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "bits.html" import audience_form %}
+{% block title %}{{ audience.name }} · Pretest Labs{% endblock %}
+{% block head %}<style>
+.crumb { color:var(--soft); text-decoration:none; } .crumb:hover { color:var(--ink); } .two { display:grid; grid-template-columns:300px minmax(0,1fr); align-items:start; gap:40px 64px; margin-top:32px; } .two form > label:first-child { margin-top:0; } .top { margin-bottom:18px; } .top p { max-width:52ch; }
+#people { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:32px 20px; } #people li { position:relative; } #people .stand { height:220px; overflow:hidden; border-radius:var(--round); background:var(--tint); } #people svg { width:100%; height:330px; margin-top:28px; } #people li > div:last-child { padding:12px 4px 0; } #people b { font-size:16px; font-weight:650; letter-spacing:-.01em; } #people p { margin-top:6px; } #people li > .btn { position:absolute; top:12px; right:12px; height:32px; padding:0 12px; border-color:transparent; } #people .going { opacity:.4; }
+@media (max-width:1000px) { .two { grid-template-columns:minmax(0,1fr); } }
+</style>{% endblock %}
+{% block main %}<div class="page"><a class="crumb" href="/project/{{ project.id }}">{{ project.name }}</a>
+<header class="bar-top" style="margin-top:4px"><h1>{{ audience.name }}</h1><div><button class="btn" type="button" data-open="gone">Delete</button></div></header>
+<div class="two"><form id="who" class="form">{{ audience_form(audience) }}<div class="end"><button class="btn main">Save</button></div><p class="soft" style="margin-top:14px">What you know here is used to make the people and the forecast. Finished tests keep the audience they were run with.</p></form>
+<section><div class="bar-top top"><div style="display:block"><h2>The people</h2><p class="soft" id="count"></p></div><button class="btn" type="button" id="meet"></button></div><ul id="people" aria-live="polite"></ul></section></div></div>
+<dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete this audience?</h2><p>Finished tests keep their answers. A copy stays on this computer, in projects/.trash.</p><form method="post" action="/a/{{ audience.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>
+<script type="application/json" id="audience-data">{{ audience|tojson }}</script><script type="module" src="/static/audience.js"></script>{% endblock %}
