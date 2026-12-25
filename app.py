@@ -1,6 +1,5 @@
-"""Pretest web UI. Run: .venv/bin/python app.py, then open http://127.0.0.1:5050"""
+"""Pretest web app. Run: .venv/bin/python app.py, then open http://127.0.0.1:5050"""
 
-import json
 import threading
 
 from flask import (
@@ -11,192 +10,600 @@ from flask import (
     render_template,
     request,
     send_from_directory,
+    url_for,
 )
+from PIL import Image
 from werkzeug.utils import secure_filename
 
+import capture
+import library
+import llm
+import odds
 import project as proj
 import report
 import run_experiment as exp
-from llm import ACTIONS, QuotaExhausted
 
 app = Flask(__name__)
-PERSONA_KEYS = {"id", "name", "age", "occupation", "budget", "budget_note", "skepticism", "traits"}
+app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+app.jinja_env.globals["TINTS"] = library.TINTS
+app.jinja_env.globals["PLACES"] = list(library.PLACES)
+app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
+app.jinja_env.filters |= report.FILTERS
 runs = {}
-backends = None
+
+UNTITLED = "Untitled test"
+NOBODY = {"id": None, "name": "", "audience": "", "people": []}  # a test without an audience yet
+EXAMPLES = {
+    "prices": {
+        "title": "Two prices", "project": "Meal kit", "about": "A weekly box of ingredients and recipes", "name": "Price per serving",
+        "words": ["A weekly meal kit. $5.99 a serving.", "A weekly meal kit. $7.99 a serving, free delivery."],
+        "crowd": "Home cooks", "audience": "People in the US who cook dinner at home most days", "action": "sign up",
+    },
+    "headlines": {
+        "title": "Two headlines", "project": "Code review tool", "about": "Finds bugs in pull requests", "name": "Homepage headline",
+        "words": ["Ship faster with AI code review", "Catch bugs before your teammates do"],
+        "crowd": "Startup engineers", "audience": "Software engineers at startups who review pull requests every day", "action": "click",
+    },
+    "names": {
+        "title": "Two names", "project": "A new bank", "about": "A bank account for people starting their first job", "name": "What to call it",
+        "words": ["A bank called Pickle", "A bank called Northline"],
+        "crowd": "First jobbers", "audience": "People who started their first full-time job in the last year", "action": "sign up",
+    },
+}
 
 
-def get_backends():
-    global backends
-    backends = backends or exp.make_backends()
-    return backends
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
+def text(field, most=400):
+    return " ".join(request.form.get(field, "").split())[:most]
+
+
+def ages():
+    try:
+        return sorted(min(max(int(request.form[key]), 16), 90) for key in ("age_min", "age_max"))
+    except (KeyError, ValueError):
+        abort(400, "Ages need to be whole numbers.")
 
 
 def project_dir(slug):
     path = proj.PROJECTS_DIR / secure_filename(slug)
-    if not (path / "brief.json").exists():
+    if "project" not in proj.read_json(path / "brief.json", {}):
         abort(404)
     return path
 
 
-def brief_from_form():
-    form = request.form
-    age_min, age_max = sorted([int(form["age_min"]), int(form["age_max"])])
-    if form["action"] not in ACTIONS:
-        abort(400)
-    return {
-        "name": form["name"].strip(),
-        "description": form["description"].strip(),
-        "audience": form["audience"].strip(),
-        "age_min": age_min,
-        "age_max": age_max,
-        "action": form["action"],
-    }
+def is_running(slug):
+    return runs.get(slug, {}).get("state") == "running"
 
 
-def project_images(path, rows):
-    """Image tiles in rank order: scored best first, then unscored by name."""
-    scored = {r["name"]: r for r in rows}
-    names = [s.name for s in proj.screenshots(path)]
-    names.sort(key=lambda n: (n not in scored, -scored[n]["ssr_mean"] if n in scored else 0, n))
-    slug = path.name
-    return [{"name": n, "url": f"/p/{slug}/img/{n}", "result": scored.get(n)} for n in names]
-
-
-def render_project(slug, error=None):
+def editable(slug):
+    """The project folder, unless a run is reading it right now."""
     path = project_dir(slug)
-    personas = proj.read_json(path / "personas.json", [])
-    rows = report.summarize(path)
-    status = {"state": "idle", "done": 0, "total": 0, "error": None, **runs.get(slug, {})}
-    images = project_images(path, rows)
-    return render_template(
-        "project.html",
-        slug=slug,
-        brief=proj.read_json(path / "brief.json", {}),
-        actions=ACTIONS,
-        personas=personas,
-        personas_json=json.dumps(personas, indent=2),
-        images=images,
-        rows=rows,
-        status=status,
-        running=status["state"] == "running",
-        error=error,
-    )
+    if is_running(slug):
+        abort(400, "The crowd is answering. Stop the run to make changes.")
+    return path
 
 
-def project_card(slug):
-    path = proj.PROJECTS_DIR / slug
-    rows = report.summarize(path)
-    return {
-        "slug": slug,
-        "brief": proj.read_json(path / "brief.json", {}),
-        "images": len(proj.screenshots(path)),
-        "people": len(proj.read_json(path / "personas.json", [])),
-        "best": rows[0]["ssr_mean"] if rows else None,
-    }
+def option_path(path, name, folder="samples"):
+    img = path / folder / secure_filename(name)
+    if not img.is_file():
+        abort(404)
+    return img
 
 
-@app.get("/")
-def index():
-    return render_template("index.html", projects=[project_card(s) for s in proj.list_projects()])
-
-
-@app.get("/new")
-def new_form():
-    return render_template("new.html", brief=None, actions=ACTIONS)
-
-
-@app.post("/new")
-def new_project():
-    brief = brief_from_form()
-    slug = proj.slugify(brief["name"])
-    path = proj.PROJECTS_DIR / slug
-    (path / "samples").mkdir(parents=True, exist_ok=True)
-    proj.write_json(path / "brief.json", brief)
-    return redirect(f"/p/{slug}")
-
-
-@app.get("/p/<slug>")
-def show_project(slug):
-    return render_project(slug)
-
-
-@app.post("/p/<slug>/brief")
-def save_brief(slug):
-    proj.write_json(project_dir(slug) / "brief.json", brief_from_form())
-    return redirect(f"/p/{slug}")
-
-
-@app.post("/p/<slug>/personas/generate")
-def generate_personas(slug):
-    try:
-        exp.make_personas(project_dir(slug), get_backends()[0])
-    except Exception as e:  # noqa: BLE001 - shown to the user in the UI
-        return render_project(slug, f"Persona generation failed: {e}")
-    return redirect(f"/p/{slug}")
-
-
-@app.post("/p/<slug>/personas")
-def save_personas(slug):
-    try:
-        personas = json.loads(request.form["personas"])
-        bad = [p for p in personas if not PERSONA_KEYS <= set(p)]
-        if not isinstance(personas, list) or bad:
-            raise ValueError(f"every persona needs: {', '.join(sorted(PERSONA_KEYS))}")
-    except (ValueError, TypeError) as e:
-        return render_project(slug, f"Personas not saved: {e}")
-    proj.write_json(project_dir(slug) / "personas.json", personas)
-    return redirect(f"/p/{slug}")
-
-
-@app.post("/p/<slug>/upload")
-def upload(slug):
-    samples = project_dir(slug) / "samples"
-    for f in request.files.getlist("files"):
-        name = secure_filename(f.filename or "")
-        if name and "." + name.rsplit(".", 1)[-1].lower() in proj.IMAGE_TYPES:
-            f.save(samples / name)
-    return redirect(f"/p/{slug}")
-
-
-@app.post("/p/<slug>/delete/<name>")
-def delete_screenshot(slug, name):
-    (project_dir(slug) / "samples" / secure_filename(name)).unlink(missing_ok=True)
-    return redirect(f"/p/{slug}")
-
-
-@app.get("/p/<slug>/img/<name>")
-def screenshot(slug, name):
-    return send_from_directory(project_dir(slug) / "samples", name)
-
-
-@app.post("/p/<slug>/run")
-def start_run(slug):
-    path = project_dir(slug)
-    if runs.get(slug, {}).get("state") != "running":
-        runs[slug] = {"state": "running", "done": 0, "total": 0}
-        threading.Thread(target=run_in_background, args=(slug, path), daemon=True).start()
-    return redirect(f"/p/{slug}")
+def start(slug):
+    runs[slug] = {"state": "running", "done": 0, "total": 0}
+    threading.Thread(target=run_in_background, args=(slug, project_dir(slug)), daemon=True).start()
 
 
 def run_in_background(slug, path):
     status = runs[slug]
 
-    def on_progress(done, total):
+    def progress(done, total):
+        if status.get("stop"):
+            raise Stopped
         status.update(done=done, total=total)
 
     try:
-        exp.run(path, *get_backends(), on_progress)
-        (path / "report.html").write_text(report.build_html(path))
+        exp.run(path, exp.make_asker(), exp.make_forecaster(), progress)
         status["state"] = "done"
-    except QuotaExhausted:
-        status.update(state="error", error="Daily free-tier quota for this model is used up (it resets at midnight Pacific). Finished answers are saved; run again then to continue.")
+    except Stopped:
+        status["state"] = "idle"
+    except llm.QuotaExhausted as e:
+        status.update(state="error", error=f"Your AI plan's limit is reached ({e}). Every finished answer is saved.")
+    except ValueError:
+        app.logger.exception("an answer could not be read")
+        status.update(state="error", error="One answer came back garbled. Every finished answer is saved, so just carry on.")
+    except Exception as e:
+        app.logger.exception("run stopped")
+        status.update(state="error", error=f"The crowd stopped answering: {e}. Every finished answer is saved.")
+    if status["state"] == "done":
+        learn(proj.read_json(path / "brief.json", {})["project"])
+
+
+def learn(project_id):
+    """Look for what the finished tests of a project have in common. Never gets in the way of a result."""
+    finished = {slug: digest for slug in library.tests(project_id) if (digest := report.digest(slug))}
+    known = library.project(project_id).get("learned") or {}
+    seen = proj.short_hash("\n".join(finished.values()).encode())
+    if len(finished) < 2 or known.get("seen") == seen:
+        return
+    try:
+        points = llm.lessons(exp.make_asker(), list(finished.values()))
+    except Exception:
+        app.logger.exception("could not sum up the project")
+        return
+    slugs = list(finished)
+    library.save_project(project_id, learned={
+        "seen": seen, "points": [{"point": p["point"], "tests": [slugs[n - 1] for n in p["tests"]]} for p in points],
+    })
+
+
+def options_of(slug, crowd):
+    path = proj.PROJECTS_DIR / slug
+    options = []
+    for row in sorted(report.summarize(path, crowd), key=lambda r: r["name"]):
+        img = path / "samples" / row["name"]
+        with Image.open(img) as picture:
+            width, height = picture.size
+        voices = [{k: v[k] for k in ("text", "stance", "chat")} | {"person": v["persona"]["id"]} for v in row["voices"]]
+        options.append(row | {
+            "voices": voices, "width": width, "height": height,
+            "src": f"/p/{slug}/img/{row['name']}?v={img.stat().st_mtime_ns}",
+        })
+    return options
+
+
+def imagined(options):
+    """Ten launches that could really happen, for the crowd to act out: [{option: in 100}]."""
+    known = [o for o in options if o["in_100"] is not None]
+    rows = odds.launches([o["in_100"] / 100 for o in known], count=10, seed=1) if len(known) > 1 else []
+    return [{o["name"]: round(100 * share) for o, share in zip(known, row, strict=True)} for row in rows]
+
+
+def state(slug):
+    """Everything a test shows. Options are in the order they were added, once for each audience."""
+    path = project_dir(slug)
+    brief = proj.read_json(path / "brief.json", {})
+    crowds = []
+    for crowd in library.crowds(path) or [{}]:
+        options = options_of(slug, crowd)
+        rows = sorted(options, key=lambda r: -1 if r["in_100"] is None else r["in_100"], reverse=True)
+        crowds.append(NOBODY | {k: v for k, v in crowd.items() if k != "past"} | {
+            "options": options, "verdict": report.verdict(rows), "leader": rows[0]["name"] if rows else None,
+            "learned_from": len(crowd.get("past", [])), "launches": imagined(options), "check": report.real_check(options),
+        })
+    return {
+        "slug": slug,
+        "brief": {"situation": ""} | {k: brief[k] for k in ("name", "action", "situation", "audiences") if k in brief},
+        "project": {k: library.project(brief["project"])[k] for k in ("id", "name")},
+        "audiences": [
+            {k: a[k] for k in ("id", "name", "audience", "age_min", "age_max")} | {"people": len(a["people"])}
+            for a in library.audiences(brief["project"])
+        ],
+        "crowds": crowds,
+        "run": {"state": "idle"} | {k: v for k, v in runs.get(slug, {}).items() if k != "stop"},
+        "room": proj.MAX_OPTIONS - len(crowds[0]["options"]),
+    }
+
+
+def is_blank(slug):
+    path = proj.PROJECTS_DIR / slug
+    return not proj.screenshots(path) and proj.read_json(path / "brief.json", {})["name"] == UNTITLED
+
+
+def overview(slug):
+    """One test in a few words, for lists."""
+    path = proj.PROJECTS_DIR / slug
+    brief, crowds = proj.read_json(path / "brief.json", {}), library.crowds(path)
+    found = [(crowd, report.summarize(path, crowd)) for crowd in crowds]
+    known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows))]
+    test = {
+        "slug": slug, "name": brief["name"], "action": brief["action"], "options": len(proj.screenshots(path)), "top": None, "next": None,
+        "running": is_running(slug), "changed": max(p.stat().st_mtime for p in path.iterdir()), "waiting": False, "winner": None, "seed": slug,
+    }
+    if test["running"]:
+        return test | {"text": "Running now"}
+    if not known:
+        return test | {"text": "Not run yet"}
+    crowd, rows, call = known[0]
+    best = rows[0]
+    winners = {rows[0]["name"] for _, rows, call in known if call["kind"] == "clear"}
+    text_ = {"one": "One option", "close": "Too close to call"}.get(call["kind"], f"Clear winner, {call['lead']} ahead")
+    if len(known) > 1 and len(winners) > 1:
+        text_ = "Audiences disagree"
+    return test | {
+        "text": text_, "top": best["in_100"], "seed": crowd["seed"],
+        "winner": best["label"] if call["kind"] == "clear" else None,
+        "next": best["why"]["next"] if best["why"] else None,
+        "waiting": all(r["real"] is None for r in rows),
+        "stances": {v["persona"]["id"]: {"text": v["text"], "stance": v["stance"]} for v in best["voices"]},
+        "asked": crowd["id"], "about": best["label"],
+    }
+
+
+def overviews(project_id):
+    tests = [overview(s) for s in library.tests(project_id) if not is_blank(s)]
+    return sorted(tests, key=lambda t: -t["changed"])
+
+
+def everyone(project_id, tests):
+    """The people of a project's audiences, each with the last thing they said."""
+    groups = []
+    for audience in library.audiences(project_id):
+        last = next((t for t in tests if t.get("asked") == audience["id"]), None)
+        people = []
+        for p in audience["people"]:
+            said = last["stances"].get(p["id"]) if last else None
+            people.append({k: p[k] for k in ("id", "name", "age", "occupation")} | {
+                "look": f"{p['budget_note']} {p['traits']}", "said": said["text"] if said else None, "stance": said["stance"] if said else None,
+            })
+        groups.append({
+            "id": audience["id"], "name": audience["name"], "audience": audience["audience"], "seed": audience["seed"], "people": people,
+            "ages": [audience["age_min"], audience["age_max"]], "facts": bool(audience["facts"]), "about": last["about"] if last else None, "test": last["slug"] if last else None,
+        })
+    return groups
+
+
+def one_project(id_):
+    project = library.project(id_) or abort(404)
+    tests = overviews(id_)
+    return project | {"place": library.place(project), "tests": tests, "groups": everyone(id_, tests), "changed": max([t["changed"] for t in tests] or [project["made"]])}
+
+
+def all_projects():
+    return sorted((one_project(p["id"]) for p in library.projects()), key=lambda p: -p["changed"])
+
+
+@app.context_processor
+def sidebar():
+    projects = all_projects()
+    names = [[p["name"], url_for("show_project", id_=p["id"]), "Project"] for p in projects]
+    names += [[t["name"], f"/p/{t['slug']}", p["name"]] for p in projects for t in p["tests"]]
+    names += [[g["name"], f"/a/{g['id']}", "Audience"] for p in projects for g in p["groups"]]
+    return {"projects": projects, "names": names}
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    return jsonify(error=e.description), 400
+
+
+@app.errorhandler(413)
+def too_big(_):
+    return jsonify(error="That picture is too big. Keep it under 40 MB."), 413
+
+
+# ---------- Projects ----------
+@app.get("/")
+def home():
+    return render_template("home.html", examples=EXAMPLES)
+
+
+@app.post("/projects")
+def new_project():
+    name = text("name", 80)
+    if not name:
+        abort(400, "Give the project a name.")
+    return redirect(url_for("show_project", id_=library.create_project(name, text("about", 200))["id"]), 303)
+
+
+@app.post("/examples/<key>")
+def open_example(key):
+    """A new project with everything filled in, ready to run."""
+    example = EXAMPLES.get(key) or abort(404)
+    project = library.create_project(example["project"], example["about"])
+    audience = library.create_audience(project["id"], example["crowd"], example["audience"], 18, 65)
+    path = create_test(project["id"], name=example["name"], action=example["action"], audiences=[audience["id"]])
+    for words in example["words"]:
+        proj.add_words(path, words)
+    return redirect(f"/p/{path.name}", 303)
+
+
+@app.get("/project/<id_>")
+def show_project(id_):
+    return render_template("project.html", project=one_project(id_))
+
+
+@app.post("/project/<id_>")
+def edit_project(id_):
+    library.project(id_) or abort(404)
+    name = text("name", 80)
+    if not name:
+        abort(400, "Give the project a name.")
+    tint = request.form.get("tint")
+    colour = {"tint": tint} if tint in library.TINTS else {}
+    if request.form.get("place") in library.PLACES:
+        colour["place"] = request.form["place"]
+    return jsonify(library.save_project(id_, name=name, about=text("about", 200), **colour))
+
+
+@app.post("/project/<id_>/delete")
+def delete_project(id_):
+    library.project(id_) or abort(404)
+    if any(is_running(s) for s in library.tests(id_)):
+        abort(400, "A test in this project is still running. Stop it first.")
+    library.trash_project(id_)
+    return redirect("/", 303)
+
+
+# ---------- Audiences ----------
+def an_audience(id_):
+    return library.audience(id_) or abort(404)
+
+
+def audience_fields():
+    who = text("audience")
+    if not who:
+        abort(400, "Say who they are first.")
+    low, high = ages()
+    facts = request.form.get("facts", "").strip()[:4000]
+    return {"name": text("name", 60) or proj.short_name(who), "audience": who, "age_min": low, "age_max": high, "facts": facts}
+
+
+@app.post("/project/<id_>/audiences")
+def new_audience(id_):
+    library.project(id_) or abort(404)
+    return jsonify(library.create_audience(id_, **audience_fields()))
+
+
+@app.get("/a/<id_>")
+def show_audience(id_):
+    audience = an_audience(id_)
+    return render_template("audience.html", audience=audience, project=one_project(audience["project"]))
+
+
+@app.post("/a/<id_>")
+def edit_audience(id_):
+    an_audience(id_)
+    return jsonify(library.save_audience(id_, **audience_fields()))
+
+
+@app.post("/a/<id_>/people")
+@app.post("/a/<id_>/people/<person>")
+def meet_people(id_, person=None):
+    """Ten new people, or one new person in someone's place."""
+    audience = an_audience(id_)
+    if person and not any(p["id"] == person for p in audience["people"]):
+        abort(404)
+    try:
+        return jsonify(exp.swap_person(id_, person, exp.make_asker()) if person else exp.make_people(id_, exp.make_asker()))
+    except Exception as e:
+        app.logger.exception("no people")
+        return jsonify(error=f"Nobody came back: {report.short(str(e), 120)}. Please try again."), 502
+
+
+@app.post("/a/<id_>/delete")
+def delete_audience(id_):
+    project = an_audience(id_)["project"]
+    library.trash_audience(id_)
+    return redirect(url_for("show_project", id_=project), 303)
+
+
+# ---------- Tests ----------
+def create_test(project_id, name=UNTITLED, action="buy", situation="", audiences=()):
+    return proj.create(name, {"name": name, "project": project_id, "action": action, "situation": situation, "audiences": list(audiences)})
+
+
+@app.post("/new")
+def new_test():
+    """An empty test in a project, asking whoever the project asked last."""
+    known = all_projects()
+    id_ = request.form.get("project") or (known[0]["id"] if known else library.create_project("My first project")["id"])
+    library.project(id_) or abort(404)
+    blank = next((s for s in library.tests(id_) if is_blank(s)), None)
+    if blank:
+        return redirect(f"/p/{blank}", 303)
+    return redirect(f"/p/{create_test(id_, **like_last(id_)).name}", 303)
+
+
+def like_last(project_id):
+    """Who a new test asks, and what about: the same as the last one, or the first audience."""
+    last = next(iter(overviews(project_id)), None)
+    brief = proj.read_json(proj.PROJECTS_DIR / last["slug"] / "brief.json", {}) if last else {}
+    here = [a["id"] for a in library.audiences(project_id)]
+    asked = [a for a in brief.get("audiences", []) if a in here] or here[:1]
+    return {"action": brief.get("action", "buy"), "audiences": asked}
+
+
+@app.post("/project/<id_>/show")
+def show_them(id_):
+    """A new test straight from the dashboard: pictures, and one version per line of text."""
+    library.project(id_) or abort(404)
+    lines = [line.strip()[:600] for line in request.form.get("words", "").splitlines() if line.strip()]
+    pictures = request.files.getlist("file")
+    if not lines and not pictures:
+        abort(400, "Write something, paste a link or add a picture first.")
+    if len(lines) + len(pictures) > proj.MAX_OPTIONS:
+        abort(400, f"A test holds up to {proj.MAX_OPTIONS} versions. Each line counts as one.")
+    path = create_test(id_, name=report.short(lines[0], 60) if lines else UNTITLED, **like_last(id_))
+    try:
+        for picture in pictures:
+            proj.add_picture(path, picture.filename, picture.read())
+        for line in lines:
+            add_line(path, line)
+    except ValueError as e:
+        proj.trash(path)
+        abort(400, str(e))
+    return jsonify(url=f"/p/{path.name}")
+
+
+def add_line(path, line):
+    """Words are an option as they are. A link becomes a picture of its page."""
+    if not capture.is_link(line):
+        return proj.add_words(path, line)
+    filename, data = capture.page(line)
+    name = proj.add_picture(path, filename, data)
+    proj.set_label(path, name, filename.removesuffix(".png").replace(" ", "/"))
+    return name
+
+
+@app.get("/p/<slug>")
+def stage(slug):
+    now = state(slug)
+    return render_template("stage.html", state=now, project=one_project(now["project"]["id"]))
+
+
+@app.get("/p/<slug>/state")
+def stage_state(slug):
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/brief")
+def save_brief(slug):
+    """Saves whichever fields are sent. The name can change at any time, the rest only between runs."""
+    form = request.form
+    path = project_dir(slug) if set(form) == {"name"} else editable(slug)
+    brief = proj.read_json(path / "brief.json", {})
+    changes = {key: text(key) for key in ("name", "situation") if key in form}
+    if "name" in changes:
+        changes["name"] = changes["name"][:120] or UNTITLED
+    if "action" in form:
+        if form["action"] not in llm.ACTIONS:
+            abort(400, "Pick what the crowd would do.")
+        changes["action"] = form["action"]
+    if "audiences" in form:
+        mine = [a["id"] for a in library.audiences(brief["project"])]
+        changes["audiences"] = [id_ for id_ in mine if id_ in form["audiences"].split(",")][:3]
+    proj.write_json(path / "brief.json", brief | changes)
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/options")
+def add_option(slug):
+    path = editable(slug)
+    if len(proj.screenshots(path)) >= proj.MAX_OPTIONS:
+        abort(400, f"A test holds up to {proj.MAX_OPTIONS} options.")
+    picture, words = request.files.get("file"), request.form.get("words", "").strip()[:600]
+    try:
+        if picture:
+            name = proj.add_picture(path, picture.filename, picture.read())
+        elif words:
+            name = add_line(path, words)
+        else:
+            abort(400, "Type something or add a picture first.")
+    except ValueError as e:
+        abort(400, str(e))
+    brief = proj.read_json(path / "brief.json", {})
+    if words and brief["name"] == UNTITLED:
+        proj.write_json(path / "brief.json", brief | {"name": report.short(words, 60)})
+    return jsonify(state(slug) | {"added": name})
+
+
+@app.post("/p/<slug>/options/<name>")
+def edit_option(slug, name):
+    path = editable(slug)
+    img, text = option_path(path, name), request.form.get("text", "").strip()[:600]
+    if not text:
+        abort(400, "An option can't be empty.")
+    if img.name in proj.read_json(path / "options.json", {}):
+        proj.set_words(path, img.name, text)
+    else:
+        proj.set_label(path, img.name, text[:80])
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/options/<name>/remove")
+def remove_option(slug, name):
+    path = editable(slug)
+    proj.remove_option(path, option_path(path, name).name)
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/options/<name>/restore")
+def restore_option(slug, name):
+    path = editable(slug)
+    if len(proj.screenshots(path)) >= proj.MAX_OPTIONS:
+        abort(400, f"A test holds up to {proj.MAX_OPTIONS} options.")
+    proj.restore_option(path, option_path(path, name, "removed").name)
+    return jsonify(state(slug))
+
+
+def crowd_in(path):
+    """The audience a question or a real result is about: the one that was sent, or the first."""
+    crowds = library.crowds(path)
+    return next((c for c in crowds if c["id"] == request.form.get("audience")), None) or next(iter(crowds), None) or abort(400, "Pick an audience first.")
+
+
+@app.post("/p/<slug>/options/<name>/real")
+def save_real(slug, name):
+    """How many real people saw this option (saw) and how many of them said yes (yes). Empty means none yet."""
+    path = project_dir(slug)
+    try:
+        yes, saw = (int(request.form.get(key, "").replace(",", "").strip() or 0) for key in ("yes", "saw"))
+    except ValueError:
+        abort(400, "Use whole numbers.")
+    if not 0 <= saw <= 10**9 or yes < 0:
+        abort(400, "Use whole numbers from 0 up.")
+    if yes > saw:
+        abort(400, "More people said yes than saw it. Check the two numbers.")
+    name, crowd = option_path(path, name).name, crowd_in(path)
+    said = next(r for r in report.summarize(path, crowd) if r["name"] == name)
+    proj.set_real(path, name, crowd["id"], yes, saw, said["said"] if said["said"] is not None else said["in_100"])
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/run")
+def run_test(slug):
+    path = editable(slug)
+    ready(path)
+    start(slug)
+    return jsonify(state(slug))
+
+
+def ready(path):
+    if not proj.screenshots(path):
+        abort(400, "Add at least one option first.")
+    if not library.crowds(path):
+        abort(400, "Pick an audience first.")
+
+
+@app.post("/p/<slug>/stop")
+def stop_run(slug):
+    if is_running(slug):
+        runs[slug]["stop"] = True
+    return jsonify(state(slug))
+
+
+@app.post("/p/<slug>/ask")
+def ask_person(slug):
+    path = project_dir(slug)
+    question = request.form.get("question", "").strip()[:500]
+    rows = report.summarize(path, crowd_in(path))
+    row = next((r for r in rows if r["name"] == request.form.get("option")), None)
+    voice = row and next((v for v in row["voices"] if v["persona"]["id"] == request.form.get("person")), None)
+    if not voice or not question:
+        abort(400, "Type a question first.")
+    img = path / "samples" / row["name"]
+    said = "\n".join([voice["text"], *(f"Asked: {c['question']}\nYou said: {c['answer']}" for c in voice["chat"])])
+    try:
+        answer = llm.follow_up(
+            exp.make_asker(), img.read_bytes(), proj.IMAGE_TYPES[img.suffix.lower()], voice["persona"], said, question
+        )
     except Exception as e:  # noqa: BLE001 - shown to the user in the UI
-        status.update(state="error", error=f"Run stopped: {e}. Finished answers are saved; run again to continue.")
+        return jsonify(error=f"No answer came back: {e}"), 502
+    proj.add_chat(path, voice["key"], question, report.plain(answer))
+    return jsonify(state(slug))
 
 
-@app.get("/p/<slug>/status")
-def run_status(slug):
-    return jsonify(runs.get(slug, {"state": "idle"}))
+@app.post("/p/<slug>/delete")
+def delete_test(slug):
+    path = editable(slug)
+    home_ = proj.read_json(path / "brief.json", {})["project"]
+    proj.trash(path)
+    return redirect(url_for("show_project", id_=home_), 303)
+
+
+@app.get("/record")
+def record():
+    return render_template("record.html", record=report.track_record())
+
+
+@app.get("/p/<slug>/img/<name>")
+def picture(slug, name):
+    return send_from_directory(project_dir(slug) / "samples", name)
 
 
 @app.get("/p/<slug>/report")
@@ -204,5 +611,51 @@ def show_report(slug):
     return report.build_html(project_dir(slug))
 
 
+# ---------- For code ----------
+def as_result(slug):
+    """A test for programs: short, and the same shape every time."""
+    now = state(slug)
+    return {
+        "test": slug, "url": f"{request.host_url}p/{slug}", "status": now["run"]["state"], "error": now["run"].get("error"),
+        "name": now["brief"]["name"], "action": now["brief"]["action"],
+        "audiences": [{
+            "audience": c["name"], "verdict": c["verdict"],
+            "winner": next((o["label"] for o in c["options"] if o["name"] == c["leader"]), None) if (c["verdict"] or {}).get("kind") == "clear" else None,
+            "options": [{"option": o["label"], "in_100": o["in_100"], "likely": o["likely"], "why": o["why"]} for o in c["options"]],
+        } for c in now["crowds"]],
+    }
+
+
+@app.post("/api/tests")
+def api_run():
+    """{"audience": id, "options": [text, ...], "action": "click"} starts a test. Several audiences: "audiences"."""
+    # Insisting on JSON keeps other web pages from starting tests through the visitor's browser.
+    if not request.is_json or not isinstance(request.json, dict):
+        abort(400, "Send JSON.")
+    asked = request.json
+    found = [library.audience(str(id_)) for id_ in asked.get("audiences") or [asked.get("audience")]]
+    if not found or not all(found) or len({a["project"] for a in found}) != 1:
+        abort(400, "Send the id of an audience, or of several from one project.")
+    options = asked.get("options")
+    if not isinstance(options, list) or not all(isinstance(o, str) and o.strip() for o in options) or not 1 <= len(options) <= proj.MAX_OPTIONS:
+        abort(400, f"Send 1 to {proj.MAX_OPTIONS} options as text.")
+    if asked.get("action", "click") not in llm.ACTIONS:
+        abort(400, f"The action is one of: {', '.join(llm.ACTIONS)}.")
+    path = create_test(
+        found[0]["project"], name=report.short(str(asked.get("name") or options[0]), 60), action=asked.get("action", "click"),
+        situation=report.short(str(asked.get("situation", "")), 400), audiences=[a["id"] for a in found][:3],
+    )
+    for words in options:
+        proj.add_words(path, words.strip()[:600])
+    start(path.name)
+    return jsonify(as_result(path.name)), 202
+
+
+@app.get("/api/tests/<slug>")
+def api_result(slug):
+    return jsonify(as_result(slug))
+
+
 if __name__ == "__main__":
+    library.adopt_strays()
     app.run(port=5050, debug=False)
