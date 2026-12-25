@@ -2,7 +2,14 @@
 const INK = "#141414";
 // People who are not a yes are only a sketch, in the pencil colour of the place they stand in.
 export const pencil = el => getComputedStyle(el).getPropertyValue("--pencil").trim();
-const CLOTHES = ["#ff5c35", "#2f6bff", "#ffffff", "#ff9ecb", "#1fb866", "#8ecbff", "#ffc61a", "#e8382c", "#2f6bff", "#ffffff"];
+const WARDROBE = {   // every list is as long as the others, so someone keeps the same place in it
+  bright: ["#ff5c35", "#2f6bff", "#ffffff", "#ff9ecb", "#1fb866", "#8ecbff", "#ffc61a", "#e8382c", "#2f6bff", "#ffffff"],
+  soft: ["#f0b8a0", "#a9bfe6", "#ffffff", "#f1cddc", "#b4d6bd", "#cfe2f2", "#f2deA0", "#e2aaa2", "#b9c3dd", "#ffffff"],
+  mono: ["#141414", "#8d8d96", "#ffffff", "#d6d6db", "#4a4a52", "#ffffff", "#b9b9c0", "#141414", "#e6e6ea", "#ffffff"],
+};
+let clothes = WARDROBE[document.documentElement.dataset.clothes] ?? WARDROBE.bright;
+/** What everyone drawn from now on wears: bright, soft or mono. */
+export const dress = name => { clothes = WARDROBE[name] ?? WARDROBE.bright; };
 const SKIN = ["#ffdcc2", "#f4ba93", "#cf8a5b", "#94593a", "#603a29"];
 const BODIES = "BlazerBW BlazerPantsBW BlazerPantsWB BlazerWB CrossedArmsWB EasingBW EasingWB PolkaDots RestingWB RestingBW ShirtWB ShirtPantsWB ShirtPantsBW WalkingWB WalkingBW RoboDanceOutline".split(" ");
 const LONG = "Bangs BangsFilled Bun BunCurly BunFancy Buns BantuKnots CornRows CornRowsFilled Long LongBangs LongCurly Medium MediumBangs MediumBangsFilled MediumLong MediumShade MediumShort MediumStraight".split(" ");
@@ -11,7 +18,7 @@ const ANY = ["Afro", "HatHip", "Hijab", "Turban", "FlatTopLong", "BaldTop", "Gra
 const UNITS = 2900, MID = 480, TOP = -60;   // one person is 2900 units tall in the drawings
 
 const parts = await (await fetch("/static/people.json")).json();
-export const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const still = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "still";
 
 export function dice(seed) {
   let s = 7; for (const c of String(seed)) s = (s * 31 + c.charCodeAt(0)) % 2147483647;
@@ -28,7 +35,7 @@ export function look(seed, about) {
   const hair = old ? r.of(her ? ["GrayMedium", "GrayBun", "GrayMedium"] : his ? ["GrayShort", "BaldSides", "BaldTop"] : ["GrayShort", "GrayMedium"])
     : r.of(her ? LONG : his ? SHORT : about ? [...LONG, ...SHORT] : [...LONG, ...SHORT, ...ANY]);
   return {
-    body: r() < .012 && !about ? "Wheelchair" : r.of(BODIES), cloth: r.of(CLOTHES), hair, skin: r.of(SKIN),
+    body: r() < .012 && !about ? "Wheelchair" : r.of(BODIES), cloth: r.of(clothes), hair, skin: r.of(SKIN),
     beard: his && r() < .4 ? r.of(["Full", "FullMedium", "Chin", "GoateeCircle"]) : "",
     glasses: r() < .22 ? r.of(["GlassRound", "GlassAviator", "GlassRoundThick", "GlassButterfly"]) : "", face: r(),
   };

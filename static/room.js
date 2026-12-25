@@ -10,7 +10,7 @@ export function room(el, groups) {
   groups.forEach((g, at) => {
     // An audience nobody has met yet is ten sketches of nobody in particular.
     const people = g.people.length ? g.people : Array.from({ length: 10 }, (_, i) => ({ id: null, i }));
-    people.forEach((x, i) => all.push(crowd.add({ x: 0, top: 0, h: 100, at, i, of: people.length, person: x, group: g, depth: i % 2, who: x.id ? look(g.seed + x.name, { age: x.age, text: x.look }) : look(`${g.id}${i}`), yes: x.stance === "yes", line: x.stance === "torn" ? "#141414" : null, mood: x.stance ?? "calm" })));
+    people.forEach((x, i) => all.push(crowd.add({ x: 0, top: 0, h: 100, at, i, of: people.length, person: x, group: g, depth: i % 2, who: x.id ? look(g.seed + (x.face ?? x.name), { age: x.age, text: x.look }) : look(`${g.id}${i}`), yes: x.stance === "yes", line: x.stance === "torn" ? "#141414" : null, mood: x.stance ?? "calm" })));
   });
   function place(first) {
     const { w, h } = crowd, n = groups.length, gap = n > 1 ? Math.min(56, w * .04) : 0, wide = (w - gap * (n - 1)) / n;

@@ -1,7 +1,7 @@
 // One test, from writing options to talking with the crowd. One state object from the server draws everything.
 import { Crowd, dice, drawing, look, pencil, still } from "./people.js";
 import { paintPlaces } from "./places.js";
-import { commands, copy, post, toast } from "./app.js";
+import { commands, copy, expect, post, toast } from "./app.js";
 import { openLink } from "./links.js";
 import { made } from "./audience.js";
 
@@ -23,7 +23,7 @@ const url = `/p/${S.slug}`, thinking = new Map();
 
 const option = name => S.options.find(o => o.name === name), person = id => S.people.find(p => p.id === id);
 const letter = o => "ABCDEF"[S.options.indexOf(o)], known = () => S.options.filter(o => o.in_100 !== null), running = () => S.run.state === "running";
-const looks = p => look((S.seed ?? S.slug) + p.name, { age: p.age, text: `${p.budget_note} ${p.traits}` });
+const looks = p => look((S.seed ?? S.slug) + (p.face ?? p.name), { age: p.age, text: `${p.budget_note} ${p.traits}` });
 const voiceOf = (o, id) => o?.voices.find(v => v.person === id), lineFor = stance => stance === "yes" ? null : stance === "torn" ? "#141414" : pencil(document.body);
 const title = o => o.words == null ? o.label : `“${cut(o.words, 70)}”`, tidy = s => s.trim().replace(/\.$/, "");
 const put = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
@@ -172,7 +172,7 @@ function realCheck() {
 function drawReal() {
   const [big, small] = realCheck(), c = S.check;
   put($("#check"), `<h2>${esc(big)}</h2><p class="soft">${esc(small)}</p>`);
-  $("#check").insertAdjacentHTML("beforeend", `<button class="btn" type="button" data-act="people">${R.links.some(l => l.kind === "vote" && l.on && l.audience === crowdId) ? "Your link for real people" : "Ask real people with a link"}</button>`);
+  $("#check").insertAdjacentHTML("beforeend", `<button class="btn" type="button" data-act="people">${R.links.some(l => l.kind === "vote" && l.on && l.audience === crowdId) ? "Your link for real people" : "Ask real people with a link"}</button><button class="btn" type="button" data-act="sheet">Fill in from a spreadsheet</button>`);
   $("#real").classList.toggle("open", !!c); known().forEach((o, i) => { const bar = $(`#odds-${i}`); if (!bar) return; const n = c?.chances[o.name]; bar.style.setProperty("--n", n ?? 0); bar.dataset.n = n ?? ""; bar.classList.toggle("top", c?.best === o.name); });
 }
 async function saveReal(row) {
@@ -220,7 +220,7 @@ async function run() {
   const fresh = S.options.find(o => o.in_100 === null) ?? S.options[0]; if ((await send("/run")).error) return;
   crowdId = R.crowds[0].id; take(R); shown = 0; go("run", fresh.name); watch();
 }
-async function watch() {
+async function watch() { expect(url);
   const mine = ++show, every = () => R.crowds.flatMap(c => c.options.flatMap(o => o.voices.map(v => ({ ...v, crowd: c.id, key: c.id + o.name + v.person })))), heard = new Set(every().map(v => v.key)), queue = []; let busy = true;
   (async () => { while (busy) { const v = queue.shift(); if (v && mode === "run") { if (v.crowd !== crowdId) { crowdId = v.crowd; take(R); introduce(); hundred.forEach(x => { x.yes = false; }); settle(); } const p = hundred.find(x => x.id === v.person); if (p) { p.yes = v.stance === "yes"; p.mood = v.stance ?? "calm"; speak(p, v.text, 3200); } } await pause(queue.length > 6 ? 500 : 1100); } })();
   let met = S.people.length;
@@ -270,8 +270,13 @@ const acts = {
   meet(b) { talking = b.dataset.person; hush(); drawTalk(); }, "close-talk": closeTalk, before: () => step(-1), after: () => step(1), quick: b => askThem(b.textContent),
   picture: () => $("#file").click(), async better() { if (writing) return; writing = true; toast("Writing four new versions…"); const a = await post(`${url}/better`, { audience: crowdId }); writing = false; if (!a.error) location.href = a.url; }, async again() { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(),
   audience(b) { crowdId = b.dataset.id; take(R); closeTalk(); hundred.forEach(p => { p.yes = false; }); go("result", option(chosen)?.name); },
-  share(b) { const talk = R.links.reduce((n, l) => n + l.comments.length, 0), m = $("#share"), r = b.getBoundingClientRect(); if (!m.hidden) { m.hidden = true; return; } m.innerHTML = `<button type="button" data-act="public">Share a link${talk ? ` (${talk} comment${talk === 1 ? "" : "s"})` : ""}</button><button type="button" data-act="people">Ask real people</button><button type="button" data-act="again">Make a copy</button><button type="button" data-act="md">Copy as Markdown</button><button type="button" data-act="json">Copy as JSON</button><a href="${url}/report" target="_blank">Open the report</a>`; m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
+  share(b) { const talk = R.links.reduce((n, l) => n + l.comments.length, 0), m = $("#share"), r = b.getBoundingClientRect(); if (!m.hidden) { m.hidden = true; return; } m.innerHTML = `<button type="button" data-act="public">Share a link${talk ? ` (${talk} comment${talk === 1 ? "" : "s"})` : ""}</button><button type="button" data-act="people">Ask real people</button><button type="button" data-act="again">Make a copy</button><button type="button" data-act="md">Copy as Markdown</button><button type="button" data-act="json">Copy as JSON</button><a href="${url}/results.csv">Download as a spreadsheet</a><a href="${url}/report" target="_blank">Open the report</a>`; m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
   people: () => openLink(`${url}/links`, { kind: "vote", audience: crowdId }, keep), public: () => openLink(`${url}/links`, { kind: "result" }, keep),
+  sheet() {
+    const pick = Object.assign(document.createElement("input"), { type: "file", accept: ".csv,.tsv,.txt,text/csv" });
+    pick.onchange = async () => { const body = new FormData(); body.append("file", pick.files[0]); body.append("audience", crowdId); const a = await post(`${url}/import`, body); if (a.error) return; take(a); result(); toast(a.lost.length ? `Filled in ${a.matched}. Not a version here: ${a.lost.join(", ")}` : `Filled in ${a.matched} version${a.matched === 1 ? "" : "s"}`); };
+    pick.click();
+  },
   md: () => copy(markdown(), "Markdown"), json: () => copy(json(), "JSON"),
   async remove(b) { const name = b.closest("li").dataset.option, label = cut(option(name).label, 30); if ((await send(`/options/${encodeURIComponent(name)}/remove`)).error) return; drawOptions(); drawBar(); toast(`Removed “${label}”`, "Undo", async () => { await send(`/options/${encodeURIComponent(name)}/restore`); if (mode === "compose") drawOptions(); }); },
 };

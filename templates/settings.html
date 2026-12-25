@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ project.name }}{% endblock %}
+{% block main %}<div class="page settings" data-project="{{ project.id }}"><a class="soft" href="/project/{{ project.id }}" style="text-decoration:none">{{ project.name }}</a><h1 style="margin-top:4px">Project settings</h1>
+<form class="form auto"><section><div class="art" data-place="{{ project.place }}"><canvas data-share="60" data-seed="{{ project.id }}" data-count="22" aria-hidden="true"></canvas></div>
+<div class="set"><label for="name" style="margin:0">Name</label><input id="name" name="name" maxlength="80" required autocomplete="off" value="{{ project.name }}"></div><div class="set"><label for="about" style="margin:0">In one line</label><input id="about" name="about" maxlength="200" autocomplete="off" value="{{ project.about }}" placeholder="What it is"></div>
+<fieldset class="places"><legend>Place</legend>{% for x in PLACES %}<label data-place="{{ x }}" title="{{ x|capitalize }}"><input type="radio" name="place" value="{{ x }}" aria-label="{{ x|capitalize }}"{% if x == project.place %} checked{% endif %}></label>{% endfor %}</fieldset><fieldset class="tints"><legend>Colour</legend>{% for t in TINTS %}<label data-tint="{{ t }}" title="{{ t|capitalize }}"><input type="radio" name="tint" value="{{ t }}" aria-label="{{ t }}"{% if t == project.tint %} checked{% endif %}></label>{% endfor %}</fieldset></section></form>
+<form class="auto"><section><h2>Results</h2><div class="set"><div><b id="sure-l">Name a winner when it wins at least</b><span class="soft">Out of 100 imagined launches. Lower is braver, higher is more careful. The whole team sees the same.</span></div><div class="seg" role="radiogroup" aria-labelledby="sure-l">{% for n in levels %}<label><input type="radio" name="sure" value="{{ n }}"{% if n == sure %} checked{% endif %}>{{ n }} in 100</label>{% endfor %}</div></div></section></form>
+<form class="auto" data-whole><section><h2>Pages you share</h2><p class="soft">What people see on your voting links and shared results.</p><div class="set"><label for="brand"><b>Your name at the top</b></label><input id="brand" name="brand" maxlength="60" autocomplete="off" value="{{ (project.brand or {}).name or "" }}" placeholder="{{ project.name }}"></div><label class="set tick"><span><b>Leave out “Made with Pretest Labs”</b></span><input type="checkbox" name="hide" value="1"{% if (project.brand or {}).hide %} checked{% endif %}></label></section></form>
+<section><h2>Connections</h2><p class="soft">Hear about results where you already work, or start tests from your own code.</p>
+<div class="set"><label for="news"><b>Slack, Discord or Zapier</b><span class="soft">Paste an incoming webhook address. When a run is done, the result is posted there.</span></label><form id="news-form"><input id="news" name="news" type="url" maxlength="500" autocomplete="off" value="{{ project.news or "" }}" placeholder="https://hooks.slack.com/…"><button class="btn">Save</button></form></div>{% if tool %}<div class="set"><div><b>{{ tool }} is connected</b></div><div class="do"><button class="btn" type="button" id="try">Send a hello</button><button class="btn" type="button" id="unplug">Disconnect</button></div></div>{% endif %}
+{% set who = project.groups|first %}{% if who %}<details><summary>Ask from your own code</summary><p class="soft">It answers with a link right away, and the result follows in about half a minute.{% if account %} <a href="/account">Your key is in your settings.</a>{% endif %}</p><pre id="code">curl {{ site }}/api/studies \
+  -H "Content-Type: application/json" \
+{% if account %}  -H "Authorization: Bearer $PRETEST_KEY" \
+{% endif %}  -d '{"audience": "{{ who.id }}", "kind": "headline",
+       "choices": ["First headline", "Second headline"]}'</pre><p style="margin-top:12px"><button class="btn" type="button" data-copy="code">Copy</button></p></details>
+<details><summary>Check headlines in a GitHub pull request</summary><p class="soft">Save this as .github/workflows/pretest.yml. When someone changes headlines.txt, one headline per line, the forecast shows up as a comment.{% if online %} Add your key to the repository’s secrets as PRETEST_KEY.{% else %} It starts working once Pretest is online, because GitHub can’t reach this computer.{% endif %}</p><pre id="action">name: Pretest
+on:
+  pull_request:
+    paths: [headlines.txt]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    env:
+      KEY: {{ "${{ secrets.PRETEST_KEY }}" }}
+      GH_TOKEN: {{ "${{ github.token }}" }}
+      PR: {{ "${{ github.event.number }}" }}
+      API: {{ site }}/api/studies
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          jq -Rn '{audience: "{{ who.id }}", kind: "headline", choices: [inputs | select(length > 0)]}' headlines.txt > ask.json
+          id=$(curl -sf "$API" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d @ask.json | jq -r .study)
+          for i in $(seq 60); do
+            sleep 5
+            curl -sf "$API/$id" -H "Authorization: Bearer $KEY" > result.json
+            [ "$(jq -r .status result.json)" = running ] || break
+          done
+          jq -r '"**\(.result // .error)**", "", (.audiences[0].answers // [] | sort_by(-.in_100)[] | "- \(.in_100) in 100: \(.answer)"), "", .url' result.json > comment.md
+          gh pr comment "$PR" --body-file comment.md</pre><p style="margin-top:12px"><button class="btn" type="button" data-copy="action">Copy</button></p></details>{% endif %}
+<div class="set"><div><b>Spreadsheet of every result</b><span class="soft">Opens in Excel, Numbers and Google Sheets.</span></div><a class="btn" href="/project/{{ project.id }}/results.csv">Download</a></div></section>
+{% if not team or me == project.owner %}<section><h2>Delete</h2><div class="set"><div><b>Delete this project</b><span class="soft">{{ project.tests|length }} test{{ "" if project.tests|length == 1 else "s" }} and {{ project.groups|length }} audience{{ "" if project.groups|length == 1 else "s" }} go with it. {{ kept }}</span></div><button class="btn" type="button" data-open="gone">Delete project</button></div></section>
+<dialog id="gone" class="ask" aria-labelledby="gone-h"><h2 id="gone-h">Delete {{ project.name }}?</h2><p>Everything in it goes too. {{ kept }}</p><form method="post" action="/project/{{ project.id }}/delete"><button class="btn" type="button" data-close>Keep it</button><button class="btn main">Delete</button></form></dialog>{% endif %}</div>
+<script type="module" src="/static/settings.js"></script>{% endblock %}

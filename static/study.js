@@ -1,5 +1,5 @@
 // A question or a search for a price: draws the result, and waits for it while the crowd answers.
-import { commands, copy, post, toast } from "./app.js";
+import { commands, copy, expect, post, toast } from "./app.js";
 import { openLink } from "./links.js";
 
 const $ = q => document.querySelector(q), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -72,6 +72,7 @@ function draw() {
   chart();
 }
 async function wait() {
+  expect(url);
   while (running()) { await new Promise(r => setTimeout(r, 900)); try { S = await (await fetch(`${url}/state`)).json(); } catch { toast("Pretest stopped. Start it again and reload this page."); return; } if (running()) draw(); }
   if (S.run.state === "error") draw(); else location.reload();
 }
@@ -79,7 +80,7 @@ const markdown = () => [`## ${words()[0]}`, "", `${isPrice() ? S.what : S.text}`
 const go = async fields => { const a = await post(`${url}/run`, fields); if (a.error) return; S = a; draw(); scrollTo(0, 0); $("#main").scrollTop = 0; wait(); };
 const keep = link => { S.links = [...S.links.filter(l => l.id !== link.id), ...(link.on ? [link] : [])]; };
 const does = {
-  share(b) { const m = $("#share"), r = b.getBoundingClientRect(), n = S.links.reduce((sum, l) => sum + l.comments.length, 0); if (!m.hidden) { m.hidden = true; return; } const item = (what, text) => `<button type="button" data-do="${what}">${text}</button>`; m.innerHTML = item("public", `Share a link${n ? ` (${n} comment${n === 1 ? "" : "s"})` : ""}`) + item("copy", "Copy as Markdown") + item("again", "Make a copy") + item("delete", "Delete"); m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
+  share(b) { const m = $("#share"), r = b.getBoundingClientRect(), n = S.links.reduce((sum, l) => sum + l.comments.length, 0); if (!m.hidden) { m.hidden = true; return; } const item = (what, text) => `<button type="button" data-do="${what}">${text}</button>`; m.innerHTML = item("public", `Share a link${n ? ` (${n} comment${n === 1 ? "" : "s"})` : ""}`) + item("copy", "Copy as Markdown") + `<a href="${url}/results.csv">Download as a spreadsheet</a>` + item("again", "Make a copy") + item("delete", "Delete"); m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
   public: () => openLink(`${url}/links`, { kind: "result" }, keep), better: async () => { toast("Writing four new headlines…"); const a = await post(`${url}/better`); if (!a.error) location.href = a.url; }, again: async () => { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(), edit: () => $("#edit").showModal(), copy: () => copy(markdown(), "Result"), run: () => go({}) };
 document.addEventListener("click", e => { const b = e.target.closest("[data-do],[data-ask],[data-real]"); if (b?.dataset.do !== "share") $("#share").hidden = true; if (b?.dataset.do) does[b.dataset.do](b); else if (b?.dataset.real) openLink(`${url}/links`, { kind: "vote", audience: b.dataset.real }, keep); else if (b) go({ audience: b.dataset.ask }); });
 document.addEventListener("submit", async e => {

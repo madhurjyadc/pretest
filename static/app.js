@@ -3,8 +3,8 @@ const $ = q => document.querySelector(q), palette = $("#palette"), field = $("#p
 /** Pages add their own commands here: { label, hint, run }. */
 export const commands = [];
 const everywhere = [
-  { label: "New test", hint: "N", run: () => $("#new").requestSubmit() }, { label: "New project", run: () => $("#new-project").showModal() }, { label: "All projects", run: () => { location.href = "/"; } }, { label: "Track record", run: () => { location.href = "/record"; } },
-  ...JSON.parse($("#names").textContent).map(([label, href, hint]) => ({ label, hint, run: () => { location.href = href; } })),
+  { label: "New test", hint: "N", run: () => $("#new").requestSubmit() }, { label: "New project", run: () => $("#new-project").showModal() }, { label: "All projects", run: () => { location.href = "/"; } }, { label: "Your settings", run: () => { location.href = "/account"; } }, { label: "Track record", run: () => { location.href = "/record"; } },
+  ...JSON.parse($("#names").textContent).map(([label, href, hint, more]) => ({ label, hint, more, run: () => { location.href = href; } })),
 ];
 let found = [], at = 0, timer;
 
@@ -24,9 +24,27 @@ export async function post(path, fields = {}) {
   catch { answer = { error: "Pretest isn’t running. Start it again, then retry." }; }
   if (answer.error) toast(answer.error); return answer;
 }
+// ---------- "It's done", wherever you are by then ----------
+const awaited = list => { try { if (list) localStorage.setItem("awaited", JSON.stringify(list)); return JSON.parse(localStorage.getItem("awaited") ?? "[]"); } catch { return []; } };
+/** Call with the address of a test that is running. Any page of Pretest then says when it is done. */
+export function expect(url) { if (!awaited().includes(url)) awaited([...awaited(), url]); clearTimeout(watching); watching = setTimeout(check, 2500); }
+let watching;
+async function check() {
+  let now; try { const r = await fetch("/running"); if (!r.ok) return awaited([]); now = await r.json(); } catch { watching = setTimeout(check, 15000); return; }
+  for (const url of awaited()) {
+    const run = now.find(r => r.url === url); if (run?.state === "running") continue;
+    awaited(awaited().filter(u => u !== url)); if (!run || run.state === "idle") continue;
+    const words = run.state === "done" ? `“${run.name}” is done` : `“${run.name}” stopped halfway`, open = () => { location.href = url; };
+    if (location.pathname !== url) toast(words, "Open", open);
+    if (document.hidden && document.documentElement.dataset.alerts === "on" && window.Notification?.permission === "granted") { const n = new Notification(words, { body: "Click to see the result." }); n.onclick = () => { focus(); open(); }; }
+  }
+  if (awaited().length) watching = setTimeout(check, 2500);
+}
+if (awaited().length) check();
+
 function show() {
   const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
-  found = [...commands.filter(c => !c.when || c.when()), ...everywhere].filter(c => words.every(w => c.label.toLowerCase().includes(w))); at = Math.max(0, Math.min(at, found.length - 1));
+  found = [...commands.filter(c => !c.when || c.when()), ...everywhere].filter(c => words.every(w => `${c.label} ${c.more ?? ""}`.toLowerCase().includes(w))); at = Math.max(0, Math.min(at, found.length - 1));
   list.replaceChildren(...found.map((c, i) => { const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span"); a.textContent = c.label; b.textContent = c.hint ?? ""; li.append(a, b); li.id = `c${i}`; li.role = "option"; li.ariaSelected = i === at; li.onpointermove = () => { if (at !== i) { at = i; mark(); } }; li.onclick = () => pick(i); return li; }));
   if (!found.length) { const li = document.createElement("li"); li.textContent = "Nothing by that name."; list.append(li); } mark();
 }
