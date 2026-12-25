@@ -34,6 +34,7 @@ def provider(tmp_path, monkeypatch):
     monkeypatch.setattr(proj, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(web, "runs", {})
     monkeypatch.setattr(exp, "make_asker", lambda: crowd)
+    monkeypatch.setattr(exp, "make_writer", lambda: crowd)
     monkeypatch.setattr(exp, "make_forecaster", lambda: crowd.forecast)
     monkeypatch.setattr(accounts, "ready", ["google", "github"])
     monkeypatch.setattr(accounts.oauth, "create_client", lambda _: fake)
@@ -62,9 +63,10 @@ def ids_of(client):
     project, audience = new_project(client)
     url = new_test(client, "Tea", "Chai", project=project)
     option = state(client, url)["options"][0]["name"]
+    study = post(client, f"/project/{project}/studies", kind="question", text="Tea or coffee?", choices="Tea\nCoffee").json["url"].split("/")[-1]
     slug = url.split("/")[-1]
     return {
-        "project/id_": project, "a/id_": audience, "a/person": "p1", "p/slug": slug, "p/name": option,
+        "project/id_": project, "a/id_": audience, "a/person": "p1", "p/slug": slug, "s/id_": study, "p/name": option,
         "api/slug": slug, "examples/key": "prices",
     }
 

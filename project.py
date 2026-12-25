@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -84,6 +85,18 @@ def create(name, brief):
     path = PROJECTS_DIR / slug
     (path / "samples").mkdir(parents=True)
     write_json(path / "brief.json", brief)
+    return path
+
+
+def duplicate(project_dir, name):
+    """The same test under a new name. Answers come along, because they belong to the very same options and
+    people. What real visitors did stays with the test they saw."""
+    path = create(name, read_json(project_dir / "brief.json", {}) | {"name": name})
+    for picture in screenshots(project_dir):
+        shutil.copy2(picture, path / "samples" / picture.name)
+    for filename in ("options.json", "labels.json", "crowds.json", "results.json"):
+        if (project_dir / filename).exists():
+            shutil.copy2(project_dir / filename, path / filename)
     return path
 
 

@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -27,6 +28,12 @@ class FakeCrowd:
 
     def __call__(self, system, prompt, image=None, mime=None, temperature=0.5):
         self.prompts.append(system + prompt)
+        if "Decide who gave which answer" in prompt:
+            seats = [int(n) for n in re.findall(r": (\d+) of them", prompt)]
+            given = [a for a, n in enumerate(seats, 1) for _ in range(n)]
+            return json.dumps({"people": [{"person": i, "answer": a, "said": f"I'd go with {a}."} for i, a in enumerate(given, 1)], "why": ["It fits."] * len(seats)})
+        if "excellent copywriter" in system:
+            return '["A new idea", "Another idea"]'
         if "You sort survey questions" in system:
             return self.kind
         if "What do they teach" in prompt:
@@ -45,7 +52,18 @@ class FakeCrowd:
         return "I'd probably buy it. The price is fair."
 
     def forecast(self, *asked):
-        self.forecasts.append(" ".join(str(part) for part in asked))
+        prompt = " ".join(str(part) for part in asked)
+        self.forecasts.append(prompt)
+        if "NEW QUESTIONS" in prompt:  # half pick the first answer, the rest are spread evenly
+            others = prompt.rsplit("Answers: ", 1)[1].split("\n")[0].count("|")
+            return "1: " + ", ".join(["50", *[str(50 / others)] * others])
+        if "NEW HEADLINES" in prompt:  # longer ones get more clicks, among ours
+            lines = re.findall(r"^\d+\. (.+)$", prompt.split("NEW HEADLINES")[1], re.MULTILINE)
+            ours = {"Cook more at home": 10, "5 dinners from what is in your fridge": 15, "Why we stopped ordering in": 20}
+            return "\n".join(f"{i}: {ours.get(line, 12)}" for i, line in enumerate(lines, 1))
+        if "For every numbered line" in prompt:  # each price loses ten in a hundred
+            count = int(re.search(r"with only (\d+)", prompt)[1])
+            return "\n".join(f"{i}: {80 - 10 * i}" for i in range(1, count + 1))
         return "50%"
 
 
@@ -56,6 +74,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "runs", {})
     monkeypatch.setattr(accounts, "ready", [])  # whatever .env says
     monkeypatch.setattr(exp, "make_asker", lambda: crowd)
+    monkeypatch.setattr(exp, "make_writer", lambda: crowd)
     monkeypatch.setattr(exp, "make_forecaster", lambda: crowd.forecast)
     client = web.app.test_client()
     client.crowd = crowd
@@ -491,3 +510,32 @@ def test_a_known_crowd_is_only_for_the_action_it_was_asked_about(client):
     client.crowd.kind = "groceries"
     assert "alike" not in state(client, new_test(client, "Oat milk", action="click"))
     assert not any("You sort survey questions" in p for p in client.crowd.prompts)
+
+
+def test_better_versions_run_against_the_best_one(client):
+    url = new_test(client, "Tea", "Chai")
+    post(client, f"{url}/run")
+    wait()
+    made = post(client, f"{url}/better").json["url"]
+    wait()
+    after = state(client, made)
+    assert [o["label"] for o in after["options"]][1:] == ["A new idea", "Another idea"]
+    assert all(o["in_100"] is not None for o in after["options"]) and len(state(client, url)["options"]) == 2
+
+
+def test_only_tested_words_can_be_rewritten(client):
+    url = blank(client)
+    post(client, f"{url}/options", words="Tea")
+    assert post(client, f"{url}/better").status_code == 400
+
+
+def test_a_copied_test_keeps_its_answers_but_not_real_results(client):
+    url = new_test(client, "Tea", "Chai")
+    post(client, f"{url}/run")
+    wait()
+    name = state(client, url)["options"][0]["name"]
+    post(client, f"{url}/options/{name}/real", saw=100, yes=20)
+    copy = state(client, post(client, f"{url}/copy").json["url"])
+    assert copy["brief"]["name"].endswith("(copy)")
+    assert [o["in_100"] for o in copy["options"]] == [o["in_100"] for o in state(client, url)["options"]]
+    assert all(o["real"] is None for o in copy["options"])

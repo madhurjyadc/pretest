@@ -1,5 +1,6 @@
 """Pretest web app. Run: .venv/bin/python app.py, then open http://127.0.0.1:5050"""
 
+import re
 import threading
 from datetime import date
 
@@ -25,9 +26,11 @@ import capture
 import library
 import llm
 import odds
+import prices
 import project as proj
 import report
 import run_experiment as exp
+import studies
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
@@ -35,6 +38,8 @@ app.jinja_env.globals["TINTS"] = library.TINTS
 accounts.set_up(app)
 app.jinja_env.globals["PLACES"] = library.PLACES
 app.jinja_env.globals["ACTIONS"] = list(llm.ACTIONS)
+app.jinja_env.globals["SCALES"] = studies.SCALES
+app.jinja_env.globals["kept"] = "A copy stays on this computer, in projects/.trash."
 app.jinja_env.filters |= report.FILTERS
 runs = {}
 
@@ -155,7 +160,14 @@ def start(slug):
 
 
 def run_in_background(slug, path):
-    status = runs[slug]
+    work(slug, lambda progress: exp.run(path, exp.make_asker(), exp.make_forecaster(), progress))
+    if runs[slug]["state"] == "done":
+        learn(proj.read_json(path / "brief.json", {})["project"])
+
+
+def work(key, job):
+    """Runs job(progress) and keeps runs[key] telling how it goes."""
+    status = runs[key]
 
     def progress(done, total):
         if status.get("stop"):
@@ -163,7 +175,7 @@ def run_in_background(slug, path):
         status.update(done=done, total=total)
 
     try:
-        exp.run(path, exp.make_asker(), exp.make_forecaster(), progress)
+        job(progress)
         status["state"] = "done"
     except Stopped:
         status["state"] = "idle"
@@ -175,8 +187,6 @@ def run_in_background(slug, path):
     except Exception as e:
         app.logger.exception("run stopped")
         status.update(state="error", error=f"The crowd stopped answering: {e}. Every finished answer is saved.")
-    if status["state"] == "done":
-        learn(proj.read_json(path / "brief.json", {})["project"])
 
 
 def learn(project_id):
@@ -257,7 +267,7 @@ def overview(slug):
     found = [(crowd, report.summarize(path, crowd)) for crowd in crowds]
     known = [(crowd, rows, call) for crowd, rows in found if (call := report.verdict(rows))]
     test = {
-        "slug": slug, "name": brief["name"], "action": brief["action"], "options": len(proj.screenshots(path)), "top": None, "next": None,
+        "slug": slug, "url": f"/p/{slug}", "name": brief["name"], "action": brief["action"], "options": len(proj.screenshots(path)), "top": None, "next": None,
         "versions": [{"label": o["label"], "in_100": None} for o in proj.options(path)],
         "running": is_running(slug), "changed": max(p.stat().st_mtime for p in path.iterdir()), "waiting": False, "winner": None, "seed": slug,
     }
@@ -286,6 +296,28 @@ def overviews(project_id):
     return sorted(tests, key=lambda t: -t["changed"])
 
 
+def study_overview(study):
+    """A question or a price search, in the same few words as a test, so every list can show both."""
+    now, running = studies.view(study), is_running(study_key(study["id"]))
+    first = now["crowds"][0] if now["crowds"] else None
+    labels = [studies.money(p, study["currency"]) for p in study["prices"]] if study["kind"] == "price" else study["choices"]
+    shares = first["in_100"] if first else [None] * len(labels)
+    versions = [{"label": label, "in_100": n} for label, n in zip(labels, shares, strict=True)]
+    if first and study["kind"] == "price":  # what counts is the money, so the best earner stands first
+        versions = [versions[i] for i in sorted(range(len(labels)), key=lambda i: -first["earn"][i])]
+    if first and study["kind"] != "price" and not study.get("scale"):
+        versions.sort(key=lambda v: -v["in_100"])
+    badge = None
+    if first:
+        badge = studies.money(first["price"], study["currency"]) if study["kind"] == "price" else first.get("mean", max(shares))
+    return {
+        "slug": study["id"], "url": f"/s/{study['id']}", "name": study["name"], "text": "Running now" if running else now["headline"] or "Not run yet",
+        "top": None if not first else first["share"] if study["kind"] == "price" else first.get("high", max(shares)), "badge": badge, "versions": versions,
+        "running": running, "changed": max([study["made"], *(r["at"] for r in study["results"].values())]), "waiting": False, "winner": None, "next": None,
+        "seed": study["id"], "options": len(labels), "kind": study["kind"],
+    }
+
+
 def everyone(project_id, tests):
     """The people of a project's audiences, each with the last thing they said."""
     groups = []
@@ -307,7 +339,9 @@ def everyone(project_id, tests):
 def one_project(id_):
     project = a_project(id_)
     tests = overviews(id_)
-    return project | {"place": library.place(project), "tests": tests, "groups": everyone(id_, tests), "changed": max([t["changed"] for t in tests] or [project["made"]])}
+    groups = everyone(id_, tests)
+    tests = sorted(tests + [study_overview(s) for s in library.studies(id_)], key=lambda t: -t["changed"])
+    return project | {"place": library.place(project), "tests": tests, "groups": groups, "changed": max([t["changed"] for t in tests] or [project["made"]])}
 
 
 def all_projects():
@@ -318,7 +352,7 @@ def all_projects():
 def sidebar():
     projects = all_projects()
     names = [[p["name"], url_for("show_project", id_=p["id"]), "Project"] for p in projects]
-    names += [[t["name"], f"/p/{t['slug']}", p["name"]] for p in projects for t in p["tests"]]
+    names += [[t["name"], t["url"], p["name"]] for p in projects for t in p["tests"]]
     names += [[g["name"], f"/a/{g['id']}", "Audience"] for p in projects for g in p["groups"]]
     return {"projects": projects, "names": names, "account": g.get("account"), "sign_in_on": bool(accounts.ready), "next_tint": library.next_tint(projects)}
 
@@ -414,7 +448,7 @@ def open_example(key):
 
 @app.get("/project/<id_>")
 def show_project(id_):
-    return render_template("project.html", project=one_project(id_))
+    return render_template("project.html", project=one_project(id_), like=like_last(id_))
 
 
 @app.post("/project/<id_>")
@@ -700,12 +734,221 @@ def ask_person(slug):
     return jsonify(state(slug))
 
 
+@app.post("/p/<slug>/copy")
+def copy_test(slug):
+    path = project_dir(slug)
+    made = proj.duplicate(path, f"{proj.read_json(path / 'brief.json', {})['name']} (copy)"[:80])
+    return jsonify(url=f"/p/{made.name}")
+
+
+@app.post("/p/<slug>/better")
+def better_test(slug):
+    """New wordings against the best one so far, in a test of their own."""
+    path = editable(slug)
+    crowd = crowd_in(path)
+    words = {o["name"]: o["words"] for o in proj.options(path)}
+    rows = [r for r in report.summarize(path, crowd) if r["in_100"] is not None and words[r["name"]]]
+    if not rows:
+        abort(400, "Only words can be rewritten. Run a test with words first.")
+    rows.sort(key=lambda r: -r["in_100"])
+    brief = proj.read_json(path / "brief.json", {})
+    who = f"{crowd['audience'].rstrip('.')}, ages {crowd['age_min']} to {crowd['age_max']}"
+    tried = [(words[r["name"]], f"about {r['in_100']} in 100 {llm.ACTIONS[brief['action']]}") for r in rows]
+    heard = [v["text"] for r in rows[:2] for v in r["voices"][:5]]
+    new = written(lambda asker: llm.write_versions(asker, who, brief["action"], tried, heard))
+    asked = {k: brief[k] for k in ("action", "situation", "audiences") if k in brief}
+    made = create_test(brief["project"], name=f"{brief['name'].removesuffix(', improved')}, improved"[:80], **asked)
+    for version in [tried[0][0], *new]:
+        proj.add_words(made, version)
+    start(made.name)
+    return jsonify(url=f"/p/{made.name}")
+
+
 @app.post("/p/<slug>/delete")
 def delete_test(slug):
     path = editable(slug)
     home_ = proj.read_json(path / "brief.json", {})["project"]
     proj.trash(path)
     return redirect(url_for("show_project", id_=home_), 303)
+
+
+# ---------- Questions and prices ----------
+def a_study(id_):
+    study = library.study(id_) or abort(404)
+    a_project(study["project"])
+    return study
+
+
+def study_key(id_):
+    return f"study {id_}"
+
+
+def start_study(id_):
+    runs[study_key(id_)] = {"state": "running", "done": 0, "total": 0}
+    job = lambda progress: studies.run(id_, exp.make_asker(), exp.make_forecaster(), progress)
+    threading.Thread(target=work, args=(study_key(id_), job), daemon=True).start()
+
+
+def study_state(id_):
+    study = a_study(id_)
+    return studies.view(study) | {"run": {"state": "idle"} | {k: v for k, v in runs.get(study_key(id_), {}).items() if k != "stop"}}
+
+
+def amount(field, needed=True):
+    """A price as people type it: 1,299 or $4.99."""
+    typed = re.sub(r"[^\d.]", "", request.form.get(field, "").replace(",", ""))
+    if not typed and not needed:
+        return 0.0
+    try:
+        value = float(typed)
+    except ValueError:
+        abort(400, "Prices need to be numbers, like 4.99.")
+    return value if value <= 10**7 else abort(400, "That price is too high to ask about.")
+
+
+def lines(field, most):
+    return list(dict.fromkeys(" ".join(line.split())[:most] for line in request.form.get(field, "").splitlines() if line.strip()))
+
+
+def study_fields():
+    if request.form.get("kind") == "price":
+        what, low, high = text("what", 300), amount("low"), amount("high")
+        if not what:
+            abort(400, "Say what you’re selling first.")
+        if not 0 < low < high:
+            abort(400, "The highest price has to be above the lowest, and both above zero.")
+        action = request.form.get("action") if request.form.get("action") in ("buy", "sign up") else "buy"
+        return {
+            "kind": "price", "name": proj.one_line(what, 70), "what": what, "action": action, "prices": prices.ladder(low, high),
+            "currency": text("currency", 4) or "$", "cost": amount("cost", needed=False),
+        }
+    if request.form.get("kind") == "headline":
+        headlines = lines("choices", 200)
+        if not 2 <= len(headlines) <= studies.MAX_HEADLINES:
+            abort(400, f"Write 2 to {studies.MAX_HEADLINES} headlines for the same thing, one per line.")
+        return {"kind": "headline", "name": headlines[0][:70], "text": "Which headline gets the most clicks?", "choices": headlines}
+    asked, scale = text("text", 400), studies.SCALES.get(request.form.get("scale"))
+    choices = scale or lines("choices", 120)
+    if not asked:
+        abort(400, "Write your question first.")
+    if not 2 <= len(choices) <= studies.MAX_CHOICES:
+        abort(400, f"A question needs 2 to {studies.MAX_CHOICES} answers to pick from, one per line.")
+    return {"kind": "question", "name": proj.one_line(asked, 70), "text": asked, "choices": choices, "scale": bool(scale)}
+
+
+@app.post("/project/<id_>/studies")
+def new_study(id_):
+    a_project(id_)
+    fields, here = study_fields(), {a["id"] for a in library.audiences(id_)}
+    asked = [a for a in request.form.getlist("audience") if a in here] or like_last(id_)["audiences"]
+    if not asked:
+        abort(400, "Add an audience first.")
+    study = library.create_study(id_, fields.pop("name"), audiences=asked, **fields)
+    start_study(study["id"])
+    return jsonify(url=f"/s/{study['id']}")
+
+
+@app.get("/s/<id_>")
+def show_study(id_):
+    now = study_state(id_)
+    project = one_project(now["project"])
+    groups = [g | study_people(now, g["id"]) for g in project["groups"] if g["id"] in now["audiences"]]
+    others = [{"id": g["id"], "name": g["name"]} for g in project["groups"]]
+    return render_template("study.html", study=now, project=project, groups=groups, others=others)
+
+
+def study_people(now, audience_id):
+    """The people of an audience as they answered this study. Whoever gave the first answer is in colour."""
+    crowd = next((c for c in now["crowds"] if c["id"] == audience_id), None)
+    if not crowd:
+        return {"test": None}
+    chosen = crowd["top"] if now["kind"] != "price" else 1 + max((i for i, p in enumerate(now["prices"]) if p <= crowd["price"]), default=0)
+    people = []
+    for p in crowd["crowd"]["people"]:
+        said = crowd["people"][p["id"]]
+        yes = said["answer"] == chosen if now["kind"] != "price" else said["answer"] >= chosen
+        people.append({k: p[k] for k in ("id", "name", "age", "occupation")} | {
+            "look": f"{p['budget_note']} {p['traits']}", "said": said["said"], "stance": "yes" if yes else "no", "about": crowd["asked"][said["answer"]],
+        })
+    return {"people": people, "test": None}
+
+
+@app.get("/s/<id_>/state")
+def study_now(id_):
+    return jsonify(study_state(id_))
+
+
+def idle_study(id_):
+    study = a_study(id_)
+    if is_running(study_key(id_)):
+        abort(400, "The crowd is still answering.")
+    return study
+
+
+@app.post("/s/<id_>/run")
+def run_study(id_):
+    """Asks whoever has not answered yet. audience adds one more audience first."""
+    study = idle_study(id_)
+    if extra := request.form.get("audience"):
+        if an_audience(extra)["project"] != study["project"]:
+            abort(404)
+        if len({*study["audiences"], extra}) > 4:
+            abort(400, "Up to four audiences fit side by side.")
+        library.save_study(id_, audiences=list(dict.fromkeys([*study["audiences"], extra])))
+    start_study(id_)
+    return jsonify(study_state(id_))
+
+
+@app.post("/s/<id_>")
+def edit_study(id_):
+    """New words are a new question, so everyone is asked again. A new cost or name only changes the sums."""
+    study = idle_study(id_)
+    if set(request.form) == {"cost"}:
+        library.save_study(id_, cost=amount("cost", needed=False))
+        return jsonify(study_state(id_))
+    fields = study_fields()
+    if fields["kind"] != study["kind"]:
+        abort(400, "Start a new one for that.")
+    library.save_study(id_, results={}, **fields)
+    start_study(id_)
+    return jsonify(study_state(id_))
+
+
+@app.post("/s/<id_>/copy")
+def copy_study(id_):
+    """The same question again, ready to change."""
+    study = a_study(id_)
+    kept = {k: v for k, v in study.items() if k not in ("id", "name", "made", "project", "results")}
+    return jsonify(url=f"/s/{library.create_study(study['project'], study['name'], **kept)['id']}")
+
+
+@app.post("/s/<id_>/better")
+def better_study(id_):
+    """New headlines against the best one, in a study of their own."""
+    study = idle_study(id_)
+    if study["kind"] != "headline" or not study["results"]:
+        abort(400, "Run the headlines first.")
+    versions = written(lambda asker: studies.improve(id_, asker))
+    made = library.create_study(study["project"], versions[0][:70], kind="headline", text=study["text"], choices=versions, audiences=study["audiences"], after=id_)
+    start_study(made["id"])
+    return jsonify(url=f"/s/{made['id']}")
+
+
+def written(job):
+    try:
+        return job(exp.make_writer())
+    except llm.QuotaExhausted as e:
+        abort(400, str(e))
+    except Exception:
+        app.logger.exception("writing new versions failed")
+        abort(400, "No new versions this time. Try again in a moment.")
+
+
+@app.post("/s/<id_>/delete")
+def delete_study(id_):
+    project = idle_study(id_)["project"]
+    library.trash_study(id_)
+    return redirect(url_for("show_project", id_=project), 303)
 
 
 @app.get("/record")
