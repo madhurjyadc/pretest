@@ -33,7 +33,7 @@ def words(q):
     return " ".join(t for t in (q["context"], q["text"]) if t)
 
 
-def run(split):
+def run(split, arms=ARMS):
     """{arm: [forecast shares per question]}"""
     questions, practice = load(split), load("practice")
     saved, jobs = proj.read_json(CACHE, {}), []
@@ -48,7 +48,7 @@ def run(split):
                 past += rng.sample(pool, min(PER_STUDY, len(pool)))
             for start in range(0, len(mine), DECK):
                 deck = mine[start : start + DECK]
-                for arm, model in ARMS:
+                for arm, model in arms:
                     jobs.append((f"{split}|{arm}|{model}|{study}|{repeat}|{start}", (arm, model), deck, past if arm == "examples" else ()))
 
     def call(job):
@@ -66,7 +66,7 @@ def run(split):
         for key, shares in pool.map(call, [j for j in jobs if j[0] not in saved]):
             saved[key] = shares
             proj.write_json(CACHE, saved)
-    result = {arm: [[] for _ in questions] for arm in ARMS}
+    result = {arm: [[] for _ in questions] for arm in arms}
     for key, arm, deck, _ in jobs:
         for i, shares in zip(deck, saved[key], strict=True):
             result[arm][i].append(shares)
