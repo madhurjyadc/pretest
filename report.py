@@ -11,7 +11,7 @@ from PIL import Image
 import library
 import odds
 import project as proj
-from run_experiment import reaction_key, shown_share, why_key
+from run_experiment import forecast_key, reaction_key, shown_share, why_key
 from ssr import stance
 
 # In 100 imagined launches, how many the leader has to win before we name it, and by how many points.
@@ -70,6 +70,7 @@ def summarize(project_dir, crowd=None):
         rows.append(option | {
             "in_100": None if share is None else round(100 * share),
             "likely": None if share is None else [round(100 * end) for end in odds.likely(share)],
+            "felt": bool(crowd and results.get(forecast_key(img, brief), {}).get("felt")),
             "real": real.get(about),
             "said": said.get(about),
             "counts": counts.get(about),
