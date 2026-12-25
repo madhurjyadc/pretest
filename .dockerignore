@@ -1,0 +1,9 @@
+.env
+.git
+.venv
+projects
+benchmark_data
+**/__pycache__
+*.npz
+.taste-skill
+samples
