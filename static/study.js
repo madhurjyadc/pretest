@@ -1,5 +1,6 @@
 // A question or a search for a price: draws the result, and waits for it while the crowd answers.
 import { commands, copy, post, toast } from "./app.js";
+import { openLink } from "./links.js";
 
 const $ = q => document.querySelector(q), esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const others = JSON.parse($("#others").textContent), isPrice = () => S.kind === "price", isHeads = () => S.kind === "headline", running = () => S.run.state === "running";
@@ -48,6 +49,14 @@ function chart() {
 function people() {
   return S.crowds.map(c => `<section class="part"><h2>What ${many() ? esc(c.crowd.name) : "they"} said</h2><p class="soft">Ten simulated people, split the way the forecast is. They give the reasons, not the number.</p><ul class="quotes">${c.crowd.people.filter(p => c.people[p.id]).sort((p, q) => c.people[p.id].answer - c.people[q.id].answer).map(p => `<li><b>${esc(c.asked[c.people[p.id].answer])}</b><span class="soft">${esc(p.name)}, ${p.age}, ${esc(p.occupation)}</span><p>${esc(c.people[p.id].said)}</p></li>`).join("")}</ul></section>`).join("");
 }
+function reality() {
+  const c = S.crowds, answers = S.crowds.some(k => k.real), ask = S.crowds.map(k => `<button class="btn" type="button" data-real="${esc(k.id)}">${many() ? `Ask real ${esc(k.crowd.name)}` : "Ask real people with a link"}</button>`).join("");
+  const all = k => !k.real ? 0 : isPrice() ? k.real.reduce((n, r) => n + r[1], 0) : k.real.reduce((n, r) => n + r, 0);
+  const cell = (k, i) => !k.real ? "–" : isPrice() ? (k.real[i][1] ? `${Math.round(100 * k.real[i][0] / k.real[i][1])} <span class="soft">of ${k.real[i][1]} asked</span>` : "–") : all(k) ? Math.round(100 * k.real[i] / all(k)) : "–";
+  const table = k => !k.real ? "" : `<table class="prices"><thead><tr><th>${many() ? esc(k.crowd.name) : isPrice() ? "Price" : "Answer"}</th><th>Forecast</th><th>Real people, in 100</th></tr></thead><tbody>${(isPrice() ? S.prices.map(money) : S.choices).map((x, i) => `<tr><td>${esc(x)}</td><td>${isHeads() ? Math.round(100 * k.clicks[i] / k.clicks.reduce((a, b) => a + b, 0)) : k.in_100[i]}</td><td>${cell(k, i)}</td></tr>`).join("")}</tbody></table>`;
+  const n = c.reduce((sum, k) => sum + all(k), 0);
+  return `<section class="part" id="real"><h2>${n ? `${n.toLocaleString("en")} real ${n === 1 ? "person has" : "people have"} answered` : "Settle it with real people"}</h2><p class="soft">${n && n < 50 ? "Too few to go by yet. After about 50 answers the real numbers start to mean something." : n ? "Trust these over the forecast." : isPrice() ? "Everyone who opens the link sees one price and says yes or no." : "Send a link to people like your audience. Their answers show up here next to the forecast."}</p>${answers ? c.map(table).join("") : ""}<div class="ask-more">${ask}</div></section>`;
+}
 function sure() {
   const more = others.filter(o => !S.audiences.includes(o.id));
   return `${more.length && S.audiences.length < 4 ? `<section class="part"><h2>Would someone else answer differently?</h2><p class="soft">Ask another audience the same thing and see them side by side.</p><div class="ask-more">${more.map(o => `<button class="btn" type="button" data-ask="${esc(o.id)}">Ask ${esc(o.name)}</button>`).join("")}</div></section>` : ""}
@@ -58,8 +67,8 @@ function draw() {
   $("#asked").textContent = isPrice() ? S.what : S.text; $("#big").textContent = big; $("#small").textContent = small;
   $("#progress").hidden = !running(); $("#progress i").style.width = `${S.run.total ? Math.max(4, 100 * S.run.done / S.run.total) : 4}%`;
   const b = (what, text, cls = "") => `<button class="btn ${cls}" type="button" data-do="${what}">${text}</button>`, open = S.audiences.length > S.crowds.length;
-  $("#does").innerHTML = running() ? "" : `${b("delete", "Delete")}${done ? b("copy", "Copy result") : ""}${b("edit", "Change")}${done && isHeads() ? b("better", "Write better ones", "main") : ""}${open ? b("run", S.run.state === "error" ? "Try again" : "Run", "main") : ""}`;
-  $("#detail").innerHTML = !done ? "" : `${isPrice() ? `<section class="part"><h2>What each price ${S.cost ? "earns you" : "brings in"}</h2><p class="soft">From every 100 people who see it${S.cost ? `, after a cost of ${money(S.cost)} each` : ""}.${many() ? "" : " Prices in the coloured area do nearly as well as the best."}</p><div class="chart" id="chart"></div><form class="cost" id="cost"><label for="each">What does one cost you?</label><input id="each" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" value="${S.cost || ""}"><button class="btn">Update</button></form></section>${priceTable()}` : answers()}${people()}${sure()}`;
+  $("#does").innerHTML = running() ? "" : `${done ? b("share", "Share") : b("delete", "Delete")}${b("edit", "Change")}${done && isHeads() ? b("better", "Write better ones", "main") : ""}${open ? b("run", S.run.state === "error" ? "Try again" : "Run", "main") : ""}`;
+  $("#detail").innerHTML = !done ? "" : `${isPrice() ? `<section class="part"><h2>What each price ${S.cost ? "earns you" : "brings in"}</h2><p class="soft">From every 100 people who see it${S.cost ? `, after a cost of ${money(S.cost)} each` : ""}.${many() ? "" : " Prices in the coloured area do nearly as well as the best."}</p><div class="chart" id="chart"></div><form class="cost" id="cost"><label for="each">What does one cost you?</label><input id="each" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" value="${S.cost || ""}"><button class="btn">Update</button></form></section>${priceTable()}` : answers()}${people()}${reality()}${sure()}`;
   chart();
 }
 async function wait() {
@@ -68,8 +77,11 @@ async function wait() {
 }
 const markdown = () => [`## ${words()[0]}`, "", `${isPrice() ? S.what : S.text}`, "", words()[1], "", ...(isPrice() ? S.crowds.flatMap(c => [`| Price | Would ${act()} (in 100) | From 100 people |`, "| ---: | ---: | ---: |", ...S.prices.map((p, i) => `| ${money(p)} | ${c.in_100[i]} | ${money(Math.round(c.earn[i]))} |`), ""]) : [`| Answer | ${S.crowds.map(c => c.crowd.name).join(" | ")} |`, `| --- |${" ---: |".repeat(S.crowds.length)}`, ...S.choices.map((x, i) => `| ${x.replace(/\|/g, "\\|")} | ${S.crowds.map(c => c.in_100[i]).join(" | ")} |`), ""]), "_A forecast from simulated people, made with Pretest Labs._"].join("\n");
 const go = async fields => { const a = await post(`${url}/run`, fields); if (a.error) return; S = a; draw(); scrollTo(0, 0); $("#main").scrollTop = 0; wait(); };
-const does = { better: async () => { toast("Writing four new headlines…"); const a = await post(`${url}/better`); if (!a.error) location.href = a.url; }, again: async () => { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(), edit: () => $("#edit").showModal(), copy: () => copy(markdown(), "Result"), run: () => go({}) };
-document.addEventListener("click", e => { const b = e.target.closest("[data-do],[data-ask]"); if (b?.dataset.do) does[b.dataset.do](); else if (b) go({ audience: b.dataset.ask }); });
+const keep = link => { S.links = [...S.links.filter(l => l.id !== link.id), ...(link.on ? [link] : [])]; };
+const does = {
+  share(b) { const m = $("#share"), r = b.getBoundingClientRect(), n = S.links.reduce((sum, l) => sum + l.comments.length, 0); if (!m.hidden) { m.hidden = true; return; } const item = (what, text) => `<button type="button" data-do="${what}">${text}</button>`; m.innerHTML = item("public", `Share a link${n ? ` (${n} comment${n === 1 ? "" : "s"})` : ""}`) + item("copy", "Copy as Markdown") + item("again", "Make a copy") + item("delete", "Delete"); m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
+  public: () => openLink(`${url}/links`, { kind: "result" }, keep), better: async () => { toast("Writing four new headlines…"); const a = await post(`${url}/better`); if (!a.error) location.href = a.url; }, again: async () => { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(), edit: () => $("#edit").showModal(), copy: () => copy(markdown(), "Result"), run: () => go({}) };
+document.addEventListener("click", e => { const b = e.target.closest("[data-do],[data-ask],[data-real]"); if (b?.dataset.do !== "share") $("#share").hidden = true; if (b?.dataset.do) does[b.dataset.do](b); else if (b?.dataset.real) openLink(`${url}/links`, { kind: "vote", audience: b.dataset.real }, keep); else if (b) go({ audience: b.dataset.ask }); });
 document.addEventListener("submit", async e => {
   if (e.target.id === "edit-form") { e.preventDefault(); const a = await post(url, Object.fromEntries(new FormData(e.target))); if (!a.error) { S = a; $("#edit").close(); draw(); wait(); } }
   else if (e.target.id === "cost") { e.preventDefault(); const a = await post(url, { cost: e.target.cost.value }); if (!a.error) { S = a; draw(); } }

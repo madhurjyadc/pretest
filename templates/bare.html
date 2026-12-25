@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block attrs %}{% if look %}data-tint="{{ look.tint }}" {% endif %}class="out open"{% endblock %}
+{% block head %}<meta name="robots" content="noindex"><link rel="stylesheet" href="/static/outside.css">{% endblock %}
+{% block shell %}<main class="slip">{% block slip %}{% endblock %}
+<footer>{% if not brand.hide %}Made with <b>Pretest Labs</b>{% endif %}</footer></main>
+<script type="module" src="/static/places.js"></script><script type="module">import { strip } from "/static/people.js"; document.querySelectorAll("canvas[data-seed]").forEach(c => strip(c, c.dataset.share ? +c.dataset.share : null, c.dataset.seed, +c.dataset.count, 1));</script>{% endblock %}

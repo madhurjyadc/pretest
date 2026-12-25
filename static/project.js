@@ -1,11 +1,13 @@
 // The dashboard of a project: write or drop something in the box, and a test starts.
 import { commands, copy, post, toast } from "./app.js";
+import { openLink } from "./links.js";
 import { strip } from "./people.js";
 import "./audience.js";
 
 const $ = q => document.querySelector(q), box = $("#show"), home = location.pathname;
 document.querySelectorAll("canvas[data-seed]").forEach(c => strip(c, c.dataset.share === "" ? null : +c.dataset.share, c.dataset.seed, +(c.dataset.count ?? 30), c.dataset.count ? 1 : 2));
 $("#project-form").addEventListener("submit", async e => { e.preventDefault(); if (!(await post(home, Object.fromEntries(new FormData(e.target)))).error) location.reload(); });
+$("#invite")?.addEventListener("click", () => { $("#team").close(); openLink(`${home}/invite`, {}, () => {}); });
 $("#copy-code")?.addEventListener("click", () => copy($("#code").textContent, "Command"));
 if (box) commands.push({ label: "Run a test from your code", run: () => $("#code-box").showModal() });
 if ($("[data-live]")) setTimeout(() => { if (!$("dialog[open]") && !box?.words.value) location.reload(); }, 8000);

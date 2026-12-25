@@ -7,7 +7,7 @@
 <div class="answer" aria-live="polite"><p class="soft" id="asked"></p><h1 id="big"></h1><p class="soft" id="small"></p><div class="progress" id="progress" hidden><i></i></div></div>
 <section class="hero"><div class="scene" data-place="{{ project.place }}"></div>{{ room(groups) }}</section>
 <div id="detail"></div>
-</div>
+</div><div id="share" class="menu" hidden></div>
 <dialog id="edit" class="ask form" aria-labelledby="edit-h"><h2 id="edit-h">{{ {"question": "Change the question", "headline": "Change the headlines", "price": "Change the prices"}[study.kind] }}</h2><p>Everyone is asked again, so the result will change.</p><form id="edit-form"><input type="hidden" name="kind" value="{{ study.kind }}">
 {% if study.kind == "headline" %}<label>Headlines, one per line<textarea name="choices" rows="5" required>{{ study.choices|join("\n") }}</textarea></label>
 {% elif study.kind == "question" %}<label>Question<textarea name="text" rows="2" maxlength="400" required>{{ study.text }}</textarea></label>{% if study.scale %}{% for key, steps in SCALES.items() if steps == study.choices %}<input type="hidden" name="scale" value="{{ key }}">{% endfor %}{% else %}<label>Answers, one per line<textarea name="choices" rows="4" required>{{ study.choices|join("\n") }}</textarea></label>{% endif %}

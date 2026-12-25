@@ -2,6 +2,7 @@
 import { Crowd, dice, drawing, look, pencil, still } from "./people.js";
 import { paintPlaces } from "./places.js";
 import { commands, copy, post, toast } from "./app.js";
+import { openLink } from "./links.js";
 import { made } from "./audience.js";
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -171,6 +172,7 @@ function realCheck() {
 function drawReal() {
   const [big, small] = realCheck(), c = S.check;
   put($("#check"), `<h2>${esc(big)}</h2><p class="soft">${esc(small)}</p>`);
+  $("#check").insertAdjacentHTML("beforeend", `<button class="btn" type="button" data-act="people">${R.links.some(l => l.kind === "vote" && l.on && l.audience === crowdId) ? "Your link for real people" : "Ask real people with a link"}</button>`);
   $("#real").classList.toggle("open", !!c); known().forEach((o, i) => { const bar = $(`#odds-${i}`); if (!bar) return; const n = c?.chances[o.name]; bar.style.setProperty("--n", n ?? 0); bar.dataset.n = n ?? ""; bar.classList.toggle("top", c?.best === o.name); });
 }
 async function saveReal(row) {
@@ -260,6 +262,7 @@ function drawBar() {
   const b = (act, text, cls = "") => `<button class="btn ${cls}" type="button" data-act="${act}">${text}</button>`;
   put($("#does"), mode === "compose" ? b("delete", "Delete") : mode === "run" ? (running() ? b("stop", "Stop") : b("edit", "Edit") + b("run", "Carry on", "main")) : b("share", "Share") + b("edit", "Edit test"));
 }
+const keep = link => { R.links = [...R.links.filter(l => l.id !== link.id), ...(link.on ? [link] : [])]; };
 const acts = {
   run, launch, async stop() { await send("/stop"); toast("Stopping after the current answers"); }, results: () => go("result", S.leader), edit: () => go("compose"),
   option(b, e) { const o = option(b.dataset.option); if (o.name === chosen && e?.target.matches("img")) { $("#big img").src = o.src; return $("#big").showModal(); } hush(); go("result", o.name); },
@@ -267,7 +270,8 @@ const acts = {
   meet(b) { talking = b.dataset.person; hush(); drawTalk(); }, "close-talk": closeTalk, before: () => step(-1), after: () => step(1), quick: b => askThem(b.textContent),
   picture: () => $("#file").click(), async better() { if (writing) return; writing = true; toast("Writing four new versions…"); const a = await post(`${url}/better`, { audience: crowdId }); writing = false; if (!a.error) location.href = a.url; }, async again() { const a = await post(`${url}/copy`); if (!a.error) location.href = a.url; }, delete: () => $("#gone").showModal(),
   audience(b) { crowdId = b.dataset.id; take(R); closeTalk(); hundred.forEach(p => { p.yes = false; }); go("result", option(chosen)?.name); },
-  share(b) { const m = $("#share"), r = b.getBoundingClientRect(); if (!m.hidden) { m.hidden = true; return; } m.innerHTML = `<button type="button" data-act="again">Make a copy</button><button type="button" data-act="md">Copy as Markdown</button><button type="button" data-act="json">Copy as JSON</button><a href="${url}/report" target="_blank">Open the report</a>`; m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
+  share(b) { const talk = R.links.reduce((n, l) => n + l.comments.length, 0), m = $("#share"), r = b.getBoundingClientRect(); if (!m.hidden) { m.hidden = true; return; } m.innerHTML = `<button type="button" data-act="public">Share a link${talk ? ` (${talk} comment${talk === 1 ? "" : "s"})` : ""}</button><button type="button" data-act="people">Ask real people</button><button type="button" data-act="again">Make a copy</button><button type="button" data-act="md">Copy as Markdown</button><button type="button" data-act="json">Copy as JSON</button><a href="${url}/report" target="_blank">Open the report</a>`; m.style.top = r.bottom + 6 + "px"; m.style.right = innerWidth - r.right + "px"; m.hidden = false; },
+  people: () => openLink(`${url}/links`, { kind: "vote", audience: crowdId }, keep), public: () => openLink(`${url}/links`, { kind: "result" }, keep),
   md: () => copy(markdown(), "Markdown"), json: () => copy(json(), "JSON"),
   async remove(b) { const name = b.closest("li").dataset.option, label = cut(option(name).label, 30); if ((await send(`/options/${encodeURIComponent(name)}/remove`)).error) return; drawOptions(); drawBar(); toast(`Removed “${label}”`, "Undo", async () => { await send(`/options/${encodeURIComponent(name)}/restore`); if (mode === "compose") drawOptions(); }); },
 };

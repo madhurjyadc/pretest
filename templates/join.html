@@ -1,0 +1,4 @@
+{% extends "bare.html" %}
+{% block title %}Join {{ project.name }}{% endblock %}
+{% block slip %}<div class="ballot"><h1>Join {{ project.name }}</h1><p class="soft">{{ host }} invites you to work on this project together. You’ll see and change all of its tests and audiences.</p>
+<form method="post"><div class="picks"><button class="btn main">Join project</button></div></form></div><div class="line-up" data-place="{{ look.place }}"><canvas data-seed="{{ project.id }}" data-count="12" data-share="50" aria-hidden="true"></canvas></div>{% endblock %}
